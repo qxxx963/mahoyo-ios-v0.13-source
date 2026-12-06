@@ -22,10 +22,14 @@ std::string sha256(const Bytes& b){unsigned char hash[32];
 #endif
  std::ostringstream s;s<<std::hex<<std::setfill('0');for(auto x:hash)s<<std::setw(2)<<unsigned(x);return s.str();}
 static Bytes load(const std::filesystem::path& path){auto n=std::filesystem::file_size(path);check(n>=128&&n<=64*1024*1024);Bytes b(n);std::ifstream f(path,std::ios::binary);check(bool(f.read(reinterpret_cast<char*>(b.data()),b.size())));return b;}
-Pe::Pe(const std::filesystem::path& file):Pe(load(file),sourceSha){}
-Pe::Pe(Bytes bytes,const std::string& expected):data(std::move(bytes)){
- check(data.size()>=128&&data.size()<=64*1024*1024);auto actual=sha256(data);predecoded=(expected==sourceSha&&actual==compatiblePlainSha);if(actual!=expected&&!predecoded)throw std::runtime_error("Unsupported engine SHA-256; actual: "+actual);
+Pe::Pe(const std::filesystem::path& file):Pe(load(file)){}
+Pe::Pe(Bytes bytes,const std::string& ignoredLegacyDigest):data(std::move(bytes)){
+ (void)ignoredLegacyDigest; // Kept only for source compatibility with older tests; never used as a gate.
+ check(data.size()>=128&&data.size()<=64*1024*1024);
+ // Do not pin an executable to a whole-file digest. Detect an already-decoded
+ // metadata code section structurally; all PE/RVA/table bounds are still checked.
  check(little(data,0,2)==0x5a4d);size_t p=little(data,0x3c,4);check(little(data,p,4)==0x4550&&little(data,p+4,2)==0x8664);count=little(data,p+6,2);size_t n=little(data,p+20,2);optional=p+24;check(count>=1&&count<=96&&n>=136&&little(data,optional,2)==0x20b);sections=optional+n;check(sections<=data.size()&&count*40<=data.size()-sections);resources=little(data,optional+128,4);
+ try { auto code=rva(0x1000,16); predecoded=(code[0]==0x48 && (code[1]==0x83||code[1]==0x8d||code[1]==0x89||code[1]==0x81)); } catch(...) { predecoded=false; }
 }
 size_t Pe::offset(uint64_t address,size_t n)const{for(size_t i=0;i<count;++i){size_t at=sections+i*40;uint64_t base=little(data,at+12,4),size=little(data,at+16,4),start=little(data,at+20,4);if(address<base||address-base>=size||n>size-(address-base))continue;start+=address-base;check(start<=data.size()&&n<=data.size()-start);return size_t(start);}throw std::runtime_error("PE address outside file-backed sections");}
 Bytes Pe::rva(uint64_t address,size_t n)const{size_t at=offset(address,n);return Bytes(data.begin()+at,data.begin()+at+n);}
@@ -43,6 +47,6 @@ static Bytes decrypt(const Bytes& key,const Bytes& input,const Bytes* iv){check(
  std::unique_ptr<EVP_CIPHER_CTX,decltype(&EVP_CIPHER_CTX_free)> ctx(EVP_CIPHER_CTX_new(),EVP_CIPHER_CTX_free);int n=0,m=0;check(ctx&&EVP_DecryptInit_ex(ctx.get(),iv?EVP_aes_256_cbc():EVP_aes_256_ecb(),nullptr,key.data(),iv?iv->data():nullptr)==1&&EVP_CIPHER_CTX_set_padding(ctx.get(),0)==1&&EVP_DecryptUpdate(ctx.get(),out.data(),&n,input.data(),int(input.size()))==1&&EVP_DecryptFinal_ex(ctx.get(),out.data()+n,&m)==1&&size_t(n+m)==input.size());
 #endif
  out.resize(input.size());return out;}
-void Pe::decodeMetadataCode(){if(predecoded){check(sha256(rva(0x1000,2040832))==metadataCodeSha);return;}auto entry=little(data,optional+16,4);size_t at=offset(entry,1);check(at>=240);at-=240;Bytes h(240);uint32_t prev=little(data,at,4);for(size_t i=4;i<240;i+=4){uint32_t wire=little(data,at+i,4),v=wire^prev;prev=wire;for(int j=0;j<4;j++)h[i+j]=uint8_t(v>>(8*j));}
- check(little(h,4,4)==0xc0dec0df&&little(h,8,8)==BASE&&little(h,60,4)==0&&little(h,72,8)==0x1000&&little(h,80,8)==2040832);Bytes key(h.begin()+88,h.begin()+120),iv=decrypt(key,Bytes(h.begin()+120,h.begin()+136),nullptr);size_t n=little(h,80,8),start=offset(0x1000,n);Bytes encrypted(h.begin()+136,h.begin()+152);encrypted.insert(encrypted.end(),data.begin()+start,data.begin()+start+n);auto plain=decrypt(key,encrypted,&iv);plain.resize(n);check(sha256(plain)==metadataCodeSha);std::copy(plain.begin(),plain.end(),data.begin()+start);std::fill(plain.begin(),plain.end(),0);std::fill(key.begin(),key.end(),0);}
+void Pe::decodeMetadataCode(){if(predecoded){auto code=rva(0x1000,64);check(code[0]==0x48 && (code[1]==0x83||code[1]==0x8d||code[1]==0x89||code[1]==0x81));return;}auto entry=little(data,optional+16,4);size_t at=offset(entry,1);check(at>=240);at-=240;Bytes h(240);uint32_t prev=little(data,at,4);for(size_t i=4;i<240;i+=4){uint32_t wire=little(data,at+i,4),v=wire^prev;prev=wire;for(int j=0;j<4;j++)h[i+j]=uint8_t(v>>(8*j));}
+ check(little(h,4,4)==0xc0dec0df&&little(h,8,8)==BASE&&little(h,60,4)==0&&little(h,72,8)==0x1000&&little(h,80,8)==2040832);Bytes key(h.begin()+88,h.begin()+120),iv=decrypt(key,Bytes(h.begin()+120,h.begin()+136),nullptr);size_t n=little(h,80,8),start=offset(0x1000,n);Bytes encrypted(h.begin()+136,h.begin()+152);encrypted.insert(encrypted.end(),data.begin()+start,data.begin()+start+n);auto plain=decrypt(key,encrypted,&iv);plain.resize(n);check(plain.size()==2040832&&plain[0]==0x48&&(plain[1]==0x83||plain[1]==0x8d||plain[1]==0x89||plain[1]==0x81));std::copy(plain.begin(),plain.end(),data.begin()+start);std::fill(plain.begin(),plain.end(),0);std::fill(key.begin(),key.end(),0);}
 }

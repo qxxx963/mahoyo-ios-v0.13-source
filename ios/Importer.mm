@@ -32,7 +32,7 @@ static NSDictionary *Profile(NSError **error) {
 static NSDictionary<NSString *,NSNumber *> *Expected(NSError **error) {
     NSDictionary *profile=Profile(error);if(!profile)return nil;
     NSMutableDictionary *expected=[NSMutableDictionary dictionary];
-    for(NSDictionary *row in profile[@"archives"])expected[row[@"name"]]=row[@"bytes"];
+    for(NSDictionary *row in profile[@"archives"])expected[row[@"name"]]=@1;
     if(expected.count!=52){Fail(error,@"内置资源版本清单不完整");return nil;}return expected;
 }
 static NSArray<NSString *> *ValidateMetadata(NSURL *root,NSString *language,NSDictionary *expected,NSError **error) {
@@ -40,7 +40,7 @@ static NSArray<NSString *> *ValidateMetadata(NSURL *root,NSString *language,NSDi
     if(!suffix){Fail(error,@"不支持所选语言");return nil;}
     NSDictionary *manifest=JSON([root URLByAppendingPathComponent:@"ios-prepared.json"],error);if(!manifest)return nil;
     id names=manifest[@"archives"];
-    if((![manifest[@"schema"] isEqual:@2]&&![manifest[@"schema"] isEqual:@3])||![manifest[@"buildId"] isEqual:@13060638]||![names isKindOfClass:NSArray.class]||[names count]!=expected.count){Fail(error,@"资源清单不匹配 Steam 1.1（需要 schema 2 或 3）");return nil;}
+    if((![manifest[@"schema"] isEqual:@2]&&![manifest[@"schema"] isEqual:@3])||![names isKindOfClass:NSArray.class]||[names count]!=expected.count){Fail(error,@"资源清单不匹配 Steam 1.1（需要 schema 2 或 3）");return nil;}
     NSMutableSet *seen=[NSMutableSet set];for(id name in names){if(![name isKindOfClass:NSString.class]||!expected[name]||[seen containsObject:name]){Fail(error,@"HFA 清单包含重复、未知或非法文件名");return nil;}[seen addObject:name];}
     for(NSString *name in @[@"scripts",@"text",@"images",@"meta"]){if(!Directory([root URLByAppendingPathComponent:name],error))return nil;}
     for(NSString *name in @[@"meta/bitmap-recipes.json",@"meta/image-dimensions.tsv",@"meta/native-exact-layouts.tsv",@"meta/native-composite-geometry.tsv",@"meta/effects.tsv",@"meta/ios-media.json",@"scripts/1_0.chs",[NSString stringWithFormat:@"text/script_text_%@.ctd",suffix]]){
@@ -51,8 +51,13 @@ static BOOL CheckArchives(NSURL *root,NSArray<NSString *> *names,NSDictionary *e
     if(!Directory(root,error))return NO;
     for(NSString *name in names){NSNumber *size=nil;NSURL *url=[root URLByAppendingPathComponent:name];
         if(!Regular(url,&size,NULL))return Fail(error,[NSString stringWithFormat:@"缺少游戏档案：%@",name]);
-        if(![size isEqualToNumber:expected[name]])return Fail(error,[NSString stringWithFormat:@"%@ 大小不匹配 Steam 1.1（实际 %@，预期 %@ 字节）。请检查版本及文件完整性。",name,size,expected[name]]);
-    }return YES;
+        if(!size||size.unsignedLongLongValue<64||size.unsignedLongLongValue>8ULL*1024*1024*1024)return Fail(error,[NSString stringWithFormat:@"%@ 文件大小超出安全范围（%@ 字节）。",name,size]);
+    }
+    // Validate HFA directory/index structure and every member range; no pinned
+    // digest or exact archive byte-size is required.
+    try { woh_ios::PackedAssets parsed(std::filesystem::path(root.fileSystemRepresentation)); (void)parsed; }
+    catch(const std::exception& e){return Fail(error,[NSString stringWithFormat:@"HFA 档案结构或成员范围无效：%s",e.what()]);}
+    return YES;
 }
 static BOOL Walk(NSURL *root,NSError **error) {
     if(!Directory(root,error))return NO;
@@ -118,7 +123,7 @@ static BOOL MaterializeMovies(NSURL *root,WOHImportProgress progress,NSError **e
         if(raw){
           NSArray *files=[fm contentsOfDirectoryAtPath:root.path error:&localError];if(!files)return;
           BOOL hasHFA=NO;for(NSString *file in files)if([file.lowercaseString hasSuffix:@".hfa"]){hasHFA=YES;break;}
-          if(!hasHFA){Fail(&localError,@"没有找到游戏资源。请选择包含 WoH.exe 和 data*.hfa 的完整 Steam 1.1 游戏目录，或包含 ios-prepared.json 的准备文件夹（不是其上一级目录）。");return;}
+          if(!hasHFA){Fail(&localError,@"没有找到游戏资源。请选择包含 WoH.exe 或 WoH.steam.exe 和完整 data*.hfa 档案的游戏目录，或包含 ios-prepared.json 的准备文件夹（不是其上一级目录）。");return;}
           archiveRoot=root;root=[root URLByAppendingPathComponent:@"MahoyoMetadata" isDirectory:YES];
           if(![fm fileExistsAtPath:[root URLByAppendingPathComponent:@"ios-prepared.json"].path]){
             native=YES;
@@ -142,7 +147,7 @@ static BOOL MaterializeMovies(NSURL *root,WOHImportProgress progress,NSError **e
             }
             NSMutableSet *actual=[NSMutableSet set];for(NSString *name in files)if([name.lowercaseString hasSuffix:@".hfa"])[actual addObject:name];
             if(![actual isEqualToSet:[NSSet setWithArray:expected.allKeys]]){Fail(&localError,@"HFA 文件列表不匹配 Steam 1.1 的 52 个档案，请检查是否缺少文件或包含其他版本档案。");return;}
-            NSDictionary *profile=Profile(&localError);if(!profile)return;NSMutableDictionary *map=[NSMutableDictionary dictionary];for(NSDictionary *row in profile[@"archives"])map[row[@"name"]]=row[@"sha256"];if(map.count!=expected.count){Fail(&localError,@"IPA 中的校验表不完整");return;}hashes=map;
+            hashes=@{};
           }
         }
         if(progress)progress(@"正在检查资源清单与 52 个 HFA 文件…",0);
@@ -161,14 +166,14 @@ static BOOL MaterializeMovies(NSURL *root,WOHImportProgress progress,NSError **e
           if(progress)progress(native?@"正在准备原始 HFA 安装…":@"正在复制脚本、元数据和视频…",0);
           for(NSString *name in dirs)if(![fm copyItemAtURL:[root URLByAppendingPathComponent:name] toURL:[staging URLByAppendingPathComponent:name] error:&localError])return;
           if(!native&&![fm copyItemAtURL:[root URLByAppendingPathComponent:@"ios-prepared.json"] toURL:[staging URLByAppendingPathComponent:@"ios-prepared.json"] error:&localError])return;
-          unsigned long long total=0,done=0;for(NSString *name in names)total+=[expected[name] unsignedLongLongValue];
+          unsigned long long total=0,done=0;for(NSString *name in names){NSDictionary *attrs=[fm attributesOfItemAtPath:[archiveRoot URLByAppendingPathComponent:name].path error:nil];total+=[attrs[NSFileSize] unsignedLongLongValue];}
           for(NSUInteger i=0;i<names.count;++i){NSString *name=names[i];
             double fraction=(total?(double)done/total:0)*(native?0.70:1.0);
             if(progress)progress([NSString stringWithFormat:@"正在复制游戏档案 %lu/%lu：%@",(unsigned long)(i+1),(unsigned long)names.count,name],fraction);
             NSURL *copy=[outArchives URLByAppendingPathComponent:name];
             if(![fm copyItemAtURL:[archiveRoot URLByAppendingPathComponent:name] toURL:copy error:&localError])return;
-            if(native){if(progress)progress([NSString stringWithFormat:@"正在校验游戏档案 %lu/%lu：%@",(unsigned long)(i+1),(unsigned long)names.count,name],fraction);if(!WOHVerifyArchive(copy,hashes[name],&localError))return;}
-            done+=[expected[name] unsignedLongLongValue];
+            
+            NSDictionary *copiedAttrs=[fm attributesOfItemAtPath:copy.path error:nil];done+=[copiedAttrs[NSFileSize] unsignedLongLongValue];
           }
           if(native&&!WOHPrepareRaw(exe,staging,names,progress,&localError))return;
           if(!MaterializeMovies(staging,progress,&localError))return;
