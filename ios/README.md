@@ -1,4 +1,4 @@
-# Mahoyo iOS preview 0.14.1 / 魔法使之夜 iOS 移植预览
+# Mahoyo iOS preview 0.14.3 / 魔法使之夜 iOS 移植预览
 
 基于用户上传的上游提交 `7d7ec7c0f11e0f2f6a7c6244778379d753c7c2a9`。这是源码开发预览，不是可完整游玩的 IPA。iOS target 不链接 Android、JavaSteam 或网络下载模块。上游 Android 源码保留供对照，桌面工具只复用其数据读取代码。
 
@@ -146,3 +146,9 @@ ctest --test-dir build/codec --output-on-failure
 ```
 
 源代码许可证见根目录 LICENSE 和 THIRD_PARTY_NOTICES.md。游戏内容不随源码分发。
+
+## v0.14.2
+原始目录导入接受同目录中通过固定 SHA-256 校验的 `WoH.exe` 或 `WoH.steam.exe`。若均不匹配，显示实际哈希与文件大小。不跳过版本校验。
+
+## v0.14.3
+新增已验证的 WoH.steam.exe 引擎哈希，确认目标代码区域已就绪后跳过重复处理。导入前先检查 PE 菜单与代码区域，避免不必要的 HFA 复制。原 HFA 校验保持不变。实际 EXE 静态测试通过，见 v0.14.3-validation.txt；完整 iOS 安装尚未验证。

@@ -98,7 +98,7 @@
 }
 - (void)showStartupError:(NSString *)title error:(NSError *)error {
     NSString *reason=error.localizedDescription?:@"未知错误";
-    NSString *detail=[NSString stringWithFormat:@"%@\n\n诊断：%@ (%ld) · v%@",reason,error.domain?:@"Mahoyo",(long)error.code,[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]?:@"0.14.1"];
+    NSString *detail=[NSString stringWithFormat:@"%@\n\n诊断：%@ (%ld) · v%@",reason,error.domain?:@"Mahoyo",(long)error.code,[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]?:@"0.14.3"];
     _output.text=detail;_output.hidden=NO;
     [NSUserDefaults.standardUserDefaults setObject:detail forKey:@"woh.lastImportDiagnostic"];
     if(self.presentedViewController)return; // The status box remains readable if a modal is still dismissing.

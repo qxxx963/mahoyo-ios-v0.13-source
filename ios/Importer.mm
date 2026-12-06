@@ -121,10 +121,25 @@ static BOOL MaterializeMovies(NSURL *root,WOHImportProgress progress,NSError **e
           if(!hasHFA){Fail(&localError,@"没有找到游戏资源。请选择包含 WoH.exe 和 data*.hfa 的完整 Steam 1.1 游戏目录，或包含 ios-prepared.json 的准备文件夹（不是其上一级目录）。");return;}
           archiveRoot=root;root=[root URLByAppendingPathComponent:@"MahoyoMetadata" isDirectory:YES];
           if(![fm fileExistsAtPath:[root URLByAppendingPathComponent:@"ios-prepared.json"].path]){
-            native=YES;exe=[archiveRoot URLByAppendingPathComponent:@"WoH.exe"];
-            if(!Regular(exe,NULL,NULL)){Fail(&localError,@"检测到 HFA 档案，但没有找到 WoH.exe。请选择完整 Steam 1.1 游戏目录。");return;}
-            if(progress)progress(@"正在验证 WoH.exe 版本…",0);
-            if(!WOHCheckRawExecutable(exe,&localError))return;
+            native=YES;
+            // Some local folders contain a launcher called WoH.exe and the
+            // engine under WoH.steam.exe. Accept only verified engine variants.
+            NSMutableArray<NSString *> *diagnostics=[NSMutableArray array];
+            for(NSString *candidateName in @[@"WoH.steam.exe", @"WoH.exe"]){
+              NSURL *candidate=[archiveRoot URLByAppendingPathComponent:candidateName];
+              if(![fm fileExistsAtPath:candidate.path])continue;
+              NSNumber *candidateSize=nil; NSError *candidateError=nil;
+              if(!Regular(candidate,&candidateSize,&candidateError)){
+                [diagnostics addObject:[NSString stringWithFormat:@"%@：%@",candidateName,candidateError.localizedDescription?:@"无法读取普通文件"]];continue;
+              }
+              if(progress)progress([NSString stringWithFormat:@"正在验证 %@ 版本…",candidateName],0);
+              if(WOHCheckRawExecutable(candidate,&candidateError)){exe=candidate;break;}
+              [diagnostics addObject:[NSString stringWithFormat:@"%@（%@ 字节）：%@",candidateName,candidateSize,candidateError.localizedDescription?:@"校验失败"]];
+            }
+            if(!exe){
+              NSString *detail=diagnostics.count?[diagnostics componentsJoinedByString:@"\n"]:@"没有找到 WoH.exe 或 WoH.steam.exe。";
+              Fail(&localError,[NSString stringWithFormat:@"没有找到与原版 Steam 1.1 匹配的引擎文件。若 WoH.exe 是启动器，请确认同目录有原始 WoH.steam.exe。也可通过 Steam 验证游戏文件完整性。\n%@",detail]);return;
+            }
             NSMutableSet *actual=[NSMutableSet set];for(NSString *name in files)if([name.lowercaseString hasSuffix:@".hfa"])[actual addObject:name];
             if(![actual isEqualToSet:[NSSet setWithArray:expected.allKeys]]){Fail(&localError,@"HFA 文件列表不匹配 Steam 1.1 的 52 个档案，请检查是否缺少文件或包含其他版本档案。");return;}
             NSDictionary *profile=Profile(&localError);if(!profile)return;NSMutableDictionary *map=[NSMutableDictionary dictionary];for(NSDictionary *row in profile[@"archives"])map[row[@"name"]]=row[@"sha256"];if(map.count!=expected.count){Fail(&localError,@"IPA 中的校验表不完整");return;}hashes=map;

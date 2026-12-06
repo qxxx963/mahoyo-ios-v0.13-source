@@ -1,0 +1,19 @@
+v0.14.2 validation
+
+Uploaded file (static only, not included in release):
+60928 bytes
+5e5e53cff3bba099412aaf5fab047fabf274dbed452b247ffc6407f4e4343f8f
+Referenced name: WoH.steam.exe
+Pinned Steam 1.1 digest: 7a718cfca3fccafd9d7984e41206473a6152098d6e0f7374c52abf1581b6ad9a
+
+Internal ctest changing into directory: /tmp/woh0142-raw
+Test project /tmp/woh0142-raw
+    Start 1: raw_portable
+1/1 Test #1: raw_portable .....................   Passed    0.01 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   0.01 sec
+
+Objective-C++ importer candidate selection: source change only, not built or device tested.
+No original engine or HFA available for full import test. Existing fixed hash checks retained.

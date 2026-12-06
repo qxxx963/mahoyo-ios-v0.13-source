@@ -1,22 +1,17 @@
-# Mahoyo iOS v0.14.1 原始目录导入测试版
+# Mahoyo iOS v0.14.3 引擎兼容测试版
 
-## 你现在怎么操作
+## 安装步骤
 
-1. 将本 ZIP 解压到你之前的 GitHub Desktop 仓库根目录，覆盖旧工程文件，保留 `.git`。提交并推送到 GitHub。
-2. GitHub 网页 → Actions → `iOS runtime preview` → Run workflow。首次保持 JIT 关闭。下载成功构建中的 `ios-build-preview` → `MahoyoIOS-preview-unsigned.ipa`，按之前的方法签名并安装。
-3. 打开 App，点击「导入」。直接选择手机中**已经存在的完整 Steam 1.1 游戏目录**，同一层必须含 `WoH.exe` 和 52 个 HFA 档案，例如 `data00000.hfa`。
-4. 保持前台、不要删除原文件。应用将自动校验、生成引擎资源数据和提取原 MP4；成功后自动打开游戏。无需 Windows、Python、Java、FFmpeg、Steam 登录或下载。
-5. 若出现导入错误，复制诊断并发送；若 Actions 构建失败，发送 artifact 中的 `configure.log`、`build.log`、`raw-install-build/Testing/Temporary/LastTest.log`（如有），不必重新传输游戏资源。
+1. 将 ZIP 解压覆盖到 GitHub Desktop 仓库根目录，保留 `.git`，提交并推送。
+2. GitHub Actions → `iOS runtime preview` → Run workflow（首次关闭 JIT），成功后下载 `ios-build-preview` 内的未签名 IPA，按之前方式安装。
+3. 在 iPhone 选择现有完整游戏目录（同一层 `WoH.steam.exe`、`WoH.exe` 和 52 个 HFA）。不必重命名文件，不必重新下载或进行电脑预处理。
+4. 安装器优先检查 `WoH.steam.exe`，识别已验证的引擎格式，检查菜单与代码区域后再复制 HFA。原版 Steam 1.1 EXE 仍可走旧路径。
+5. 如有新错误，点击复制诊断并发送。构建失败则发送 configure.log、build.log 或 raw-install-build 的 LastTest.log。
 
-## 存储及兼容性
+## 兼容范围及限制
 
-- 本轮仍复制 HFA 到应用沙盒（17.70 GB 左右，加视频、元数据及运行空间），不保证 APFS 零额外占用；不会删除源文件或覆盖旧安装。原 Ogg 音频在 HFA 内直接流式解码。
-- 仅支持原项目明确固定的 Steam 1.1（build 13060638，EXE/HFA SHA-256 必须匹配）。完整文件不代表一定是此版本。
-- 保留之前的 `MahoyoPrepared` 以及 `MahoyoMetadata` 分体导入兼容路径，电脑准备工具仅作可选后备。
-- iOS 18、ARM64、Metal、原生 Ogg 和可选 JIT 不变。安装器不需要 JIT。
-
-## 实际验证
-
-用户确认 v0.13 已编译安装并启动，没有闪退。本次 v0.14.1 原始导入流程是新实现，尚未进行 Xcode/设备验证。Linux 合成 PE、CSV、HFA 测试通过，C++ 表生成器单独编译通过。Capstone 源码在当前环境无法联网获取，x86 访问器测试及完整链接尚未执行，已加入云端构建。缺少原版 EXE/HFA，无法验证实际表生成结果和完整安装。详见 `ios/v0.14.1-validation.txt`、`ios/README.md`。
-
-不包含商业游戏资源，不执行 Windows 游戏程序。构建时需要联网获取固定提交的 Capstone 和固定版本的 Ogg/Vorbis 库；安装和游玩不依赖网络。
+- 已用用户上传的真实引擎验证 375 项菜单、10,821 条图像布局、8,372 条特效分发表及 28,141 帧边界。此文件已具备目标代码区域，因此不重复处理该区域。
+- 支持上游固定哈希与本次验证的第二种完整文件哈希。不是任意版本通用支持；未知 EXE 仍拒绝。HFA 名称、大小、哈希校验未更改，因为尚未取得真实 HFA 来验证其他组合。
+- 仍可能需要约 17.70 GB 额外沙盒存储，加视频和元数据。不删除源文件，不覆盖已安装资源及存档。
+- 不包含用户上传的任何 EXE 或 HFA，不执行 Windows 程序。不登录或下载 Steam，不转码音频，不依赖 JIT。iOS 18+。
+- 未在本轮执行 Xcode/真机编译与完整安装；Capstone 访问器与实际 HFA 联合生成仍待验证。可选本地回归测试见 ios/raw-install-tests/CMakeLists.txt，实际记录见 ios/v0.14.3-validation.txt。
