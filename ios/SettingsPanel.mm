@@ -1,0 +1,28 @@
+#import "SettingsPanel.h"
+#include "SettingsMath.h"
+#include <cmath>
+static NSDictionary *Defaults(){return @{@"textSpeed":@40,@"autoDelay":@2400,@"master":@100,@"bgm":@100,@"voice":@100,@"se":@100,@"movie":@100};}
+static NSDictionary<NSString *,NSNumber *> *Normalize(NSDictionary *v){NSMutableDictionary *out=[Defaults() mutableCopy];for(NSString *key in Defaults()){id n=v[key];if(![n isKindOfClass:NSNumber.class]||!std::isfinite([n doubleValue])||fabs([n doubleValue])>1000000)continue;int value=[n intValue];out[key]=@([key isEqual:@"textSpeed"]?woh_ios::textSpeedSetting(value):[key isEqual:@"autoDelay"]?woh_ios::autoDelaySetting(value):woh_ios::volumeSetting(value));}return [out copy];}
+NSDictionary<NSString *,NSNumber *> *WOHLoadSettings(void){return Normalize([NSUserDefaults.standardUserDefaults dictionaryForKey:@"woh.frontend.settings.v1"]);}
+void WOHSaveSettings(NSDictionary<NSString *,NSNumber *> *values){[NSUserDefaults.standardUserDefaults setObject:Normalize(values) forKey:@"woh.frontend.settings.v1"];}
+@implementation WOHSettingsPanel {
+ NSMutableDictionary<NSString *,NSNumber *> *_values;
+ NSMutableDictionary<NSString *,UISlider *> *_sliders;
+ NSMutableDictionary<NSString *,UILabel *> *_labels;
+}
+- (instancetype)initWithValues:(NSDictionary<NSString *,NSNumber *> *)values {if((self=[super initWithNibName:nil bundle:nil])){_values=[Normalize(values) mutableCopy];_sliders=[NSMutableDictionary new];_labels=[NSMutableDictionary new];self.modalPresentationStyle=UIModalPresentationFullScreen;self.modalInPresentation=YES;}return self;}
+- (void)viewDidLoad {[super viewDidLoad];self.view.backgroundColor=UIColor.systemBackgroundColor;
+ UIScrollView *scroll=[UIScrollView new];scroll.translatesAutoresizingMaskIntoConstraints=NO;[self.view addSubview:scroll];
+ UIStackView *stack=[UIStackView new];stack.axis=UILayoutConstraintAxisVertical;stack.spacing=12;stack.translatesAutoresizingMaskIntoConstraints=NO;stack.layoutMargins=UIEdgeInsetsMake(16,24,24,24);stack.layoutMarginsRelativeArrangement=YES;[scroll addSubview:stack];
+ UILayoutGuide *safe=self.view.safeAreaLayoutGuide;[NSLayoutConstraint activateConstraints:@[[scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],[scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],[scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],[scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],[stack.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],[stack.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],[stack.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],[stack.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],[stack.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor]]];
+ UILabel *title=[UILabel new];title.text=@"游戏设置";title.font=[UIFont preferredFontForTextStyle:UIFontTextStyleTitle1];[stack addArrangedSubview:title];
+ UIStackView *buttons=[UIStackView new];buttons.axis=UILayoutConstraintAxisHorizontal;buttons.distribution=UIStackViewDistributionFillEqually;buttons.spacing=12;[stack addArrangedSubview:buttons];
+ for(NSUInteger i=0;i<3;++i){UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];[b setTitle:@[@"应用并返回",@"取消",@"恢复默认"][i] forState:UIControlStateNormal];b.tag=i;[b addTarget:self action:@selector(button:) forControlEvents:UIControlEventTouchUpInside];[b.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;[buttons addArrangedSubview:b];}
+ NSArray *keys=@[@"textSpeed",@"autoDelay",@"master",@"bgm",@"voice",@"se",@"movie"],*names=@[@"文字速度（0 为立即显示）",@"自动播放等待",@"总音量",@"背景音乐",@"角色语音及历史语音",@"音效",@"视频音量"];
+ for(NSUInteger i=0;i<keys.count;++i){NSString *key=keys[i];UILabel *label=[UILabel new];label.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];label.text=names[i];UISlider *slider=[UISlider new];slider.minimumValue=[key isEqual:@"autoDelay"]?500:0;slider.maximumValue=[key isEqual:@"autoDelay"]?10000:100;slider.accessibilityLabel=names[i];slider.accessibilityIdentifier=key;[slider addTarget:self action:@selector(changed:) forControlEvents:UIControlEventValueChanged];UILabel *value=[UILabel new];value.font=[UIFont monospacedDigitSystemFontOfSize:14 weight:UIFontWeightRegular];value.textAlignment=NSTextAlignmentRight;[value.widthAnchor constraintEqualToConstant:120].active=YES;UIStackView *row=[[UIStackView alloc]initWithArrangedSubviews:@[slider,value]];row.spacing=12;row.alignment=UIStackViewAlignmentCenter;[stack addArrangedSubview:label];[stack addArrangedSubview:row];_sliders[key]=slider;_labels[key]=value;[self refresh:key];}
+ UILabel *note=[UILabel new];note.text=@"设置仅保存在本机，应用后生效。音量与游戏脚本原有淡入淡出叠加。";note.numberOfLines=0;note.textColor=UIColor.secondaryLabelColor;[stack addArrangedSubview:note];
+}
+- (void)refresh:(NSString *)key {int v=[_values[key] intValue];_sliders[key].value=v;_labels[key].text=[key isEqual:@"textSpeed"]?(v?[NSString stringWithFormat:@"%d 字/秒",v]:@"立即"):[key isEqual:@"autoDelay"]?[NSString stringWithFormat:@"%.1f 秒",v/1000.]:[NSString stringWithFormat:@"%d%%",v];}
+- (void)changed:(UISlider *)slider {NSString *key=slider.accessibilityIdentifier;if(!key||!_sliders[key])return;int v=(int)lroundf(slider.value);if([key isEqual:@"textSpeed"])v=v<5?0:MAX(10,v);else if([key isEqual:@"autoDelay"])v=(int)lroundf(v/100.f)*100;_values[key]=@(v);[self refresh:key];}
+- (void)button:(UIButton *)b {if(b.tag==2){_values=[Defaults() mutableCopy];for(NSString *key in _sliders)[self refresh:key];return;}void (^done)(NSDictionary *)=self.onFinish;self.onFinish=nil;NSDictionary *result=b.tag==0?Normalize(_values):nil;[self dismissViewControllerAnimated:YES completion:^{if(done)done(result);}];}
+@end

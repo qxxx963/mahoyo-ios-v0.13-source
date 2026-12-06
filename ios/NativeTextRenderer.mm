@@ -1,0 +1,77 @@
+#import "NativeTextRenderer.h"
+#import <CoreText/CoreText.h>
+#include "NativeText.h"
+#include <algorithm>
+using namespace woh_ios::text;
+static String U16(NSString *s){String out(s.length,u'\0');if(!out.empty())[s getCharacters:reinterpret_cast<unichar *>(out.data()) range:NSMakeRange(0,s.length)];return out;}
+static NSString *NS(View s){if(s.empty())return @"";return [[NSString alloc] initWithCharacters:reinterpret_cast<const unichar *>(s.data()) length:s.size()];}
+static double Number(NSDictionary *d,NSString *key,double def){id v=d[key];if(![v isKindOfClass:NSNumber.class])return def;double n=[v doubleValue];return std::isfinite(n)?n:def;}
+static UIColor *Ink(uint32_t rgb,CGFloat a=1){return [UIColor colorWithRed:((rgb>>16)&255)/255. green:((rgb>>8)&255)/255. blue:(rgb&255)/255. alpha:std::clamp(a,0.,1.)];}
+static UIColor *ItemColor(id v){if([v isKindOfClass:NSNumber.class])return Ink([v unsignedIntValue]);if([v isKindOfClass:NSString.class]&&[v length]==7&&[v hasPrefix:@"#"]){unsigned n=0;NSScanner *sc=[NSScanner scannerWithString:[v substringFromIndex:1]];if([sc scanHexInt:&n]&&sc.isAtEnd)return Ink(n);}return UIColor.whiteColor;}
+static CTFontRef Face(NSString *language,CGFloat size,BOOL italic) CF_RETURNS_RETAINED;
+static CTFontRef Face(NSString *language,CGFloat size,BOOL italic){
+ NSString *name=@{@"ja":@"HiraMinProN-W3",@"zh-Hans":@"STSongti-SC-Regular",@"zh-Hant":@"STSongti-TC-Regular",@"en":@"TimesNewRomanPSMT"}[language];
+ UIFont *ui=name?[UIFont fontWithName:name size:size]:nil;
+ if(!ui){UIFontDescriptor *desc=[[UIFont systemFontOfSize:size].fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignSerif];ui=desc?[UIFont fontWithDescriptor:desc size:size]:[UIFont systemFontOfSize:size];}
+ CTFontRef base=CTFontCreateWithName((__bridge CFStringRef)ui.fontName,size,NULL);
+ if(!italic)return base;
+ CTFontRef slant=CTFontCreateCopyWithSymbolicTraits(base,size,NULL,kCTFontItalicTrait,kCTFontItalicTrait);
+ if(!slant){CGAffineTransform shear=CGAffineTransformMake(1,0,.20,1,0,0);slant=CTFontCreateCopyWithAttributes(base,size,&shear,NULL);}
+ if(slant){CFRelease(base);return slant;}return base;
+}
+static CTLineRef Line(View s, CTFontRef face,NSString *language,UIColor *fill,UIColor *outline) CF_RETURNS_RETAINED;
+static CTLineRef Line(View s, CTFontRef face,NSString *language,UIColor *fill,UIColor *outline){
+ NSMutableDictionary *attrs=[@{(__bridge NSString *)kCTFontAttributeName:(__bridge id)face,(__bridge NSString *)kCTLanguageAttributeName:language?:@"ja"} mutableCopy];
+ if(fill)attrs[(__bridge NSString *)kCTForegroundColorAttributeName]=(__bridge id)fill.CGColor;
+ if(outline){attrs[(__bridge NSString *)kCTStrokeColorAttributeName]=(__bridge id)outline.CGColor;attrs[(__bridge NSString *)kCTStrokeWidthAttributeName]=@(-std::max(6.5,100./CTFontGetSize(face)));}
+ NSAttributedString *a=[[NSAttributedString alloc]initWithString:NS(s) attributes:attrs];return CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)a);
+}
+static CGFloat Measure(View s,CTFontRef face,NSString *language){if(s.empty())return 0;CTLineRef line=Line(s,face,language,nil,nil);CGFloat w=CTLineGetTypographicBounds(line,NULL,NULL,NULL);CFRelease(line);return w;}
+static void Draw(View s,CTFontRef face,NSString *language,UIColor *fill,UIColor *outline,CGContextRef ctx,CGFloat x,CGFloat y){if(s.empty())return;CTLineRef line=Line(s,face,language,fill,outline);CGContextSetTextPosition(ctx,x,y);CTLineDraw(line,ctx);CFRelease(line);}
+@interface WOHTextLayout : NSObject {
+@public Layout value;
+@public CTFontRef faces[4];
+}
+- (instancetype)initWithText:(NSString *)text language:(NSString *)language font:(CGFloat)font width:(CGFloat)width;
+@end
+@implementation WOHTextLayout
+- (instancetype)initWithText:(NSString *)text language:(NSString *)language font:(CGFloat)font width:(CGFloat)width {
+ if((self=[super init])){for(int i=0;i<4;i++)faces[i]=Face(language,font*(i>=2?.45:1),i%2);
+ auto tokens=parse(U16(text));value=layout(std::move(tokens),width,font,CTFontGetAscent(faces[0]),std::max(CTFontGetAscent(faces[2]),CTFontGetAscent(faces[3])),[&](View s,float size,bool italic){return (float)Measure(s,faces[(size<font*.7?2:0)+(italic?1:0)],language);});}return self;
+}
+- (void)dealloc {for(auto f:faces)if(f)CFRelease(f);}
+@end
+@implementation WOHNativeTextRenderer {
+ NSCache<NSArray *,WOHTextLayout *> *_layouts;
+}
+- (instancetype)init {if((self=[super init])){_layouts=[NSCache new];_layouts.countLimit=6;_layouts.totalCostLimit=4*1024*1024;}return self;}
+- (void)clear {[_layouts removeAllObjects];}
+- (void)draw:(NSArray *)items language:(NSString *)language context:(CGContextRef)ctx separateCursor:(BOOL)separateCursor cursorRect:(CGRect *)cursorRect cursorAlpha:(CGFloat *)cursorAlpha {
+ if(cursorRect)*cursorRect=CGRectZero;if(cursorAlpha)*cursorAlpha=0;
+ if(![language isKindOfClass:NSString.class]||!language.length)language=@"ja";
+ for(id raw in items){if(![raw isKindOfClass:NSDictionary.class])continue;NSDictionary *d=raw;NSString *s=[d[@"text"] isKindOfClass:NSString.class]?d[@"text"]:@"";if(!s.length)continue;
+  CGFloat font=std::clamp(Number(d,@"fontSize",52),12.,512.),w=std::clamp(Number(d,@"w",1320),1.,7680.),h=std::clamp(Number(d,@"h",840),1.,4320.),alpha=std::clamp(Number(d,@"alpha",1),0.,1.);if(alpha<=0)continue;
+  if(s.length>65536)throw std::runtime_error("Native text layout budget exceeded");
+  NSArray *key=@[s,language,@(font),@(w)];WOHTextLayout *p=[_layouts objectForKey:key];if(!p){p=[[WOHTextLayout alloc]initWithText:s language:language font:font width:w];[_layouts setObject:p forKey:key cost:s.length*128];}
+  int visible=(int)std::clamp(Number(d,@"visibleCharacters",INT32_MAX),0.,double(INT32_MAX)),active=(int)std::clamp(Number(d,@"activeFrom",0),0.,double(INT32_MAX));BOOL cursor=[d[@"cursor"] boolValue];
+  const auto& lay=p->value;CGFloat offset=scroll(lay,visible,font,h),top=std::min(0.f,lay.rubyTop-(float)font*.2f),right=lay.rightEdge+(cursor?font*.70:0);
+  CGContextSaveGState(ctx);CGContextTranslateCTM(ctx,Number(d,@"x",300),Number(d,@"y",120));CGContextClipToRect(ctx,CGRectMake(0,top,right,h-top));CGContextTranslateCTM(ctx,0,-offset-font*.2);CGContextSetTextMatrix(ctx,CGAffineTransformMakeScale(1,-1));CGContextSetLineJoin(ctx,kCGLineJoinRound);
+  UIColor *fallback=ItemColor(d[@"color"]);const Glyph *last=nullptr;
+  for(const auto& g:lay.glyphs){int n=std::clamp(visible-g.start,0,g.characters);if(n<=0)break;last=&g;if(g.baseline-offset<-font||g.baseline-offset>h+font)continue;CGFloat a=alpha*(g.start<active?.45:1);UIColor *fill=g.token.color<0?[fallback colorWithAlphaComponent:a]:Ink((uint32_t)g.token.color,a);UIColor *edge=Ink(g.token.shadow,a);int face=g.token.italic?1:0;
+   Draw(prefix(g.token.base,n),p->faces[face],language,fill,edge,ctx,g.x,g.baseline);int nr=rubyVisible(n,g.characters,count(g.token.reading.value));if(nr)Draw(prefix(g.token.reading.value,nr),p->faces[2+face],language,fill,edge,ctx,g.rubyX,g.rubyY);
+  }
+  if(cursor&&last&&visible>=lay.characters){CGFloat x=last->x+last->width-font*.12,y=last->baseline-font*.48,cw=font*.70,ch=cw*56/45;
+   if(separateCursor){if(cursorRect)*cursorRect=CGRectMake(Number(d,@"x",300)+x,Number(d,@"y",120)+y-offset-font*.2,cw,ch);if(cursorAlpha)*cursorAlpha=alpha;}else{CGContextSaveGState(ctx);CGContextSetAlpha(ctx,alpha);CGContextSetFillColorWithColor(ctx,[UIColor colorWithRed:.75 green:.88 blue:.97 alpha:1].CGColor);CGContextMoveToPoint(ctx,x+cw*.5,y+ch*.85);CGContextAddLineToPoint(ctx,x+cw*.15,y+ch*.35);CGContextAddLineToPoint(ctx,x+cw*.5,y+ch*.52);CGContextAddLineToPoint(ctx,x+cw*.85,y+ch*.35);CGContextClosePath(ctx);CGContextFillPath(ctx);CGContextRestoreGState(ctx);}
+  }
+  CGContextRestoreGState(ctx);
+ }
+}
+@end
+NSAttributedString *WOHHistoryText(NSString *s,NSString *language,BOOL initialItalic){
+ NSMutableAttributedString *out=[NSMutableAttributedString new];
+ if(![language isKindOfClass:NSString.class]||!language.length)language=@"ja";
+ UIFont *fonts[2];for(int i=0;i<2;i++){CTFontRef face=Face(language,17,i);NSString *fontName=CFBridgingRelease(CTFontCopyPostScriptName(face));CFRelease(face);fonts[i]=[UIFont fontWithName:fontName size:17];if(!fonts[i])fonts[i]=i?[UIFont italicSystemFontOfSize:17]:[UIFont systemFontOfSize:17];}
+ try{for(auto& t:parse(U16(s),initialItalic)){NSString *str=t.newline?@"\n":NS(t.base);UIColor *ink=t.color<0?UIColor.whiteColor:Ink((uint32_t)t.color);NSDictionary *attrs=@{NSFontAttributeName:fonts[t.italic?1:0],NSForegroundColorAttributeName:ink};[out appendAttributedString:[[NSAttributedString alloc]initWithString:str attributes:attrs]];
+ if(!t.reading.value.empty()){NSString *reading=[NSString stringWithFormat:@"（%@）",NS(t.reading.value)];[out appendAttributedString:[[NSAttributedString alloc]initWithString:reading attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:12],NSForegroundColorAttributeName:[ink colorWithAlphaComponent:.8]}]];}
+ }}catch(const std::exception&){return [[NSAttributedString alloc]initWithString:s attributes:@{NSFontAttributeName:fonts[0],NSForegroundColorAttributeName:UIColor.whiteColor}];}return out;
+}

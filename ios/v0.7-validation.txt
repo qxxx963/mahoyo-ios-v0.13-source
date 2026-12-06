@@ -1,0 +1,49 @@
+Mahoyo iOS v0.7 validation record
+================================
+
+Portable particle geometry test
+--------------------------------
+Command:
+  clang++ -std=c++17 -O2 ios/ParticleGeometryTests.cpp -o /tmp/woh-particle-geometry
+  /tmp/woh-particle-geometry
+Result: PASS (particle quad mapping, source rectangle bounds, invalid coordinate rejection)
+
+CMake particle geometry test
+----------------------------
+Command:
+  cmake -S . -B build/host -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+  cmake --build build/host --target mahoyo_ios_particle_geometry_tests -j2
+  ctest --test-dir build/host -R particle_geometry --output-on-failure
+Result: PASS (1/1)
+
+Desktop Python tests
+--------------------
+Command (from ios/desktop):
+  python -m unittest -v test_prepare test_media
+Result: PASS (5/5)
+  - CBG dimensions/truncation
+  - MZP dimensions
+  - malformed wrapper/unsafe name
+  - HFA media range copy
+  - packed media preparation without FFmpeg
+
+Static checks
+-------------
+  python -m py_compile ios/desktop/prepare.py ios/desktop/media.py: PASS
+  plistlib parse; MinimumOSVersion == 18.0; CFBundleShortVersionString == 0.7.0: PASS
+
+Existing upstream runtime CTest suite
+--------------------------------------
+A separate host build of the unchanged upstream runtime was rechecked:
+  26 tests passed.
+  mahoyo_runtime_api_tests was NOT RUN because its executable was not produced before the local build timeout.
+This is not a 27/27 pass result.
+
+Not performed
+-------------
+  - Xcode / iOS SDK build
+  - Metal shader compilation on Apple toolchain
+  - libogg/libvorbis iOS link test
+  - iPhone/iPad runtime test
+  - GPU image comparison or performance/power measurement
+  - IPA packaging/signing
