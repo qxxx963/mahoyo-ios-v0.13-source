@@ -21,6 +21,11 @@ jobs:
           { xcodebuild -version; cmake --version; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk iphoneos --find metal; xcrun --sdk iphoneos --find metallib; } 2>&1 | tee toolchain.log
           xcrun --sdk iphoneos --find metal
           xcrun --sdk iphoneos --find metallib
+      - name: Verify raw Steam installer and bounded x86 reader
+        run: |
+          cmake -S ios/raw-install-tests -B raw-install-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build raw-install-build --parallel 3
+          ctest --test-dir raw-install-build --output-on-failure
       - name: Verify native decoder against synthetic PCM loop fixture
         run: |
           cmake -S ios/codec-tests -B codec-build -DCMAKE_BUILD_TYPE=Release
@@ -62,6 +67,12 @@ jobs:
           /tmp/woh-settings
           clang++ -std=c++17 -O2 -ffp-contract=off ios/WindowWaveTests.cpp -o /tmp/woh-window-wave
           /tmp/woh-window-wave
+      - name: Verify HFA import and video extraction
+        run: |
+          clang++ -std=c++17 -O2 -Iios -Iruntime ios/ImportMovieTests.cpp ios/PackedAssets.cpp runtime/asset_codecs.cpp -o /tmp/woh-import-movie
+          /tmp/woh-import-movie
+          clang++ -std=c++17 -O2 -Iios -Iruntime ios/PackedAssetsTests.cpp ios/PackedAssets.cpp runtime/asset_codecs.cpp -o /tmp/woh-import-packed
+          /tmp/woh-import-packed
       - name: Verify interpreter fallback and Runtime integration
         run: |
           cmake -S . -B host-build -DCMAKE_BUILD_TYPE=Release -DWOH_EXPERIMENTAL_JIT=ON
@@ -85,7 +96,7 @@ jobs:
       - name: Package unsigned preview IPA
         run: |
           app=$(find build -type d -name MahoyoIOS.app -print -quit)
-          test -n "$app" && test -f "$app/MahoyoIOS" && test -s "$app/SceneShaders.metallib"
+          test -n "$app" && test -f "$app/MahoyoIOS" && test -s "$app/SceneShaders.metallib" && test -s "$app/steam11-source-profile.json" && test -s "$app/capstone-LICENSE.txt" && test -s "$app/capstone-LLVM-LICENSE.txt"
           mkdir -p Payload
           ditto "$app" Payload/MahoyoIOS.app
           cp LICENSE Payload/MahoyoIOS.app/UPSTREAM-LICENSE.txt
@@ -104,4 +115,5 @@ jobs:
             configure.log
             host-build/Testing/Temporary/LastTest.log
             codec-build/Testing/Temporary/LastTest.log
+            raw-install-build/Testing/Temporary/LastTest.log
           if-no-files-found: warn

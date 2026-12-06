@@ -59,3 +59,7 @@ ctest --test-dir build/host --output-on-failure
 ```
 
 The Java checks need `JAVA_HOME`; the slot check also needs `clang++` on PATH. Host checks validate logic and file formats; they do not replace a device rendering/audio test.
+
+## iOS v0.14.1 native installer
+
+See [IOS-START-HERE.md](IOS-START-HERE.md). The separate iOS target uses the pinned Capstone x86 decoder for the bounded data-only metadata reader. Run `cmake -S ios/raw-install-tests -B raw-install-build` and `cmake --build raw-install-build`, then `ctest --test-dir raw-install-build --output-on-failure` to run the synthetic tests. On Linux this requires OpenSSL development headers; use `-DWOH_TEST_CAPSTONE=OFF` for portable-only tests when offline. The iOS build uses system CommonCrypto. No game files are required to build; actual installation still requires the owner's exact Steam 1.1 files.

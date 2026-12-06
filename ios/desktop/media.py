@@ -17,13 +17,14 @@ def copy_range(member, target, skip=0):
             dst.write(chunk)
             remaining -= len(chunk)
 
-def index_member(name, member, output):
+def index_member(name, member, output, *, copy_video=True):
     if not SAFE_NAME.fullmatch(name) or name.startswith('.'):
         raise ValueError('Unsafe media name: '+name)
     if name.endswith('.mp4'):
-        target = output / 'video' / name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        copy_range(member, target)
+        if copy_video:
+            target = output / 'video' / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            copy_range(member, target)
         return 'video/'+name
     with member.archive.open('rb') as src:
         src.seek(member.entry.offset); h = src.read(68)
@@ -34,10 +35,10 @@ def index_member(name, member, output):
     # Preserve the compressed Ogg payload inside the original HFA archive.
     return 'hfa/'+name
 
-def prepare_media(index, output):
+def prepare_media(index, output, *, copy_video=True):
     entries = [(name,m) for name,m in sorted(index.items()) if name.endswith(('.hw','.mp4'))]
     files = {}
     for i,(name,m) in enumerate(entries):
         if i%100==0: print(f'Preparing local media {i}/{len(entries)}',flush=True)
-        files[name] = index_member(name,m,output)
+        files[name] = index_member(name,m,output,copy_video=copy_video)
     return files

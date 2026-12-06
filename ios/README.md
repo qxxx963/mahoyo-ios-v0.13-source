@@ -1,10 +1,10 @@
-# Mahoyo iOS preview 0.13 / 魔法使之夜 iOS 移植预览
+# Mahoyo iOS preview 0.14.1 / 魔法使之夜 iOS 移植预览
 
 基于用户上传的上游提交 `7d7ec7c0f11e0f2f6a7c6244778379d753c7c2a9`。这是源码开发预览，不是可完整游玩的 IPA。iOS target 不链接 Android、JavaSteam 或网络下载模块。上游 Android 源码保留供对照，桌面工具只复用其数据读取代码。
 
 ## 构建 IPA（无需本地 Mac）
 
-将本 ZIP 内的整个仓库解压到新的 GitHub 仓库根目录（包含 `.github`），推送后在 Actions → iOS runtime preview → Run workflow 启动。成功后下载 `ios-build-preview` artifact 中的 `MahoyoIOS-preview-unsigned.ipa`，自行签名侧载。若失败，请下载 `ios-build-preview` 中的 `toolchain.log`、`configure.log`、`build.log` 和（如存在）`ios-build.xcresult`。工作流不再额外拉取上游 main，构建当前源码。尚未在真实 macOS runner 或设备上执行。需要 Xcode 的 Metal 编译工具链（若缺失需通过 Xcode 安装 Metal Toolchain）。工作流会检查 IPA 中存在预编译 `.metallib`。构建需要联网获取固定版本的 Xiph 编解码库；应用使用 iOS 18.0+。
+将本 ZIP 内的整个仓库解压到新的 GitHub 仓库根目录（包含 `.github`），推送后在 Actions → iOS runtime preview → Run workflow 启动。成功后下载 `ios-build-preview` artifact 中的 `MahoyoIOS-preview-unsigned.ipa`，自行签名侧载。若失败，请下载 `ios-build-preview` 中的 `toolchain.log`、`configure.log`、`build.log` 和（如存在）`ios-build.xcresult`。工作流不再额外拉取上游 main，构建当前源码。用户报告 v0.13 已构建、安装并启动；v0.14.1 的改动尚未通过真实 macOS runner 或设备验证。需要 Xcode 的 Metal 编译工具链（若缺失需通过 Xcode 安装 Metal Toolchain）。工作流会检查 IPA 中存在预编译 `.metallib`。构建需要联网获取固定版本的 Xiph 编解码库和 Capstone；应用使用 iOS 18.0+。
 
 本机 Mac 可运行：
 
@@ -13,9 +13,29 @@ cmake -S ios -B build/ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=i
 cmake --build build/ios --config Release --target MahoyoIOS
 ```
 
+## v0.14.1：原始 Steam 目录直接导入（实验）
+
+用户已经在 iPhone 上拥有完整游戏目录。新版加入 C++ 原生资源安装路径，不再强制 Windows 或 MahoyoMetadata。原有准备包仍可导入。
+
+```text
+WITCH ON THE HOLY NIGHT/
+  WoH.exe
+  data00000.hfa
+  data00010.hfa
+  ...（共 52 个 Steam 1.1 HFA）
+```
+
+在 iPhone「文件」选择上述整个目录。安装器校验 EXE 的 SHA-256、52 个档案的名称/大小及复制后的 SHA-256；从 EXE 中提取原版数据，从 HFA 解码 CHS/CTD/CCIT、读取图像尺寸、生成布局/特效/章节/菜单表与音视频索引。原始 Ogg 不转码、不重复提取，MP4 由本地 HFA 提取。安装过程中不联网、不运行 EXE、不需要 JIT。Capstone 仅在 IPA 构建时获取并静态链接，用于原版受限 x86 数据解释器。
+
+重要：为保证重启后资源稳定可读，当前仍把 HFA 复制到应用沙盒（原档案总计约 17.70 GB 十进制），还需为视频、元数据和运行预留空间。不会删除源文件或覆盖已有安装，失败清理本轮暂存目录。APFS 克隆及 LiveContainer 文件访问行为尚未验证，不能保证不增加存储占用。
+
+当前 Linux 合成 PE、375 行 CSV、HFA 图像/音频头及路径边界测试通过；原生表生成器 C++ 已单独编译。但环境无法下载 Capstone 源码，也没有实际游戏 EXE/HFA 或 Xcode。Capstone 访问器测试已加入 GitHub Actions，尚未运行；CommonCrypto、ImageIO、完整原始游戏安装和 iOS 真机尚未验证。v0.13 已经由用户安装启动，无闪退。v0.14.1 是下一次真机测试候选，不能保证一次导入成功。
+
+桌面准备工具仍可作为可选后备路径。若原始目录安装失败，请在中文错误弹窗点击复制诊断并发送，不需要先重传整个游戏目录。
+
 ## 本地游戏文件准备（桌面工具，未进行真实游戏验证）
 
-此版本仍需要电脑预处理 Steam 1.1 的游戏数据。准备工具只读取用户提供的本地游戏文件，验证上游固定版本的 SHA-256，保留原始 HFA 文件，生成脚本、文字、字体映射和必要引擎元数据；只建立 HW 音频索引（Ogg 保留在 HFA 内，不转码或复制），并复制原 MP4 文件。准备过程完全本地执行。无需登录 Steam，不执行 Windows 游戏程序，不下载游戏。不含游戏资源。
+电脑准备流程现在仅为可选后备路径。准备工具只读取用户提供的本地游戏文件，验证上游固定版本的 SHA-256，保留原始 HFA 文件，生成脚本、文字、字体映射和必要引擎元数据；只建立 HW 音频索引（Ogg 保留在 HFA 内，不转码或复制），并复制原 MP4 文件。准备过程完全本地执行。无需登录 Steam，不执行 Windows 游戏程序，不下载游戏。不含游戏资源。
 
 需要 Python 3.12+、Pillow、NumPy、JDK 21 和上游使用的 `io.github.icedland.iced:iced-x86:1.21.0` JAR（从 Maven Central 获取）。先安装 `requirements.txt` 中的 Python 依赖。下载的 JAR 是工具依赖，并非游戏数据。
 

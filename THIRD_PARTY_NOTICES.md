@@ -52,8 +52,12 @@ These tools are installed by the developer and are not bundled in the APK. Their
 
 JUnit 4.13.2 (EPL-1.0), Hamcrest Core 1.3 (BSD-3-Clause), and org.json (upstream public-domain license) are test-only dependencies and are not included in the release APK. Their declarations remain in `android/app/build.gradle`.
 
-No Unicorn or Capstone dependency is required by the public project. Obsolete PE/emulation analysis utilities have been removed. Files under `licenses/` retain their upstream terms and are not relicensed by the project's MIT license.
+No Unicorn or Capstone dependency is required by the Android target. The separate iOS native importer uses Capstone as described below. Obsolete PE/emulation analysis utilities have been removed. Files under `licenses/` retain their upstream terms and are not relicensed by the project's MIT license.
 
 ### iOS v0.4 native audio decoder
 
 The iOS build fetches Xiph.Org libogg 1.3.6 and libvorbis 1.3.7 (BSD-style licenses) from https://xiph.org/downloads/ with pinned SHA-256 values in `ios/VorbisDependencies.cmake`. The upstream `COPYING` files are bundled as `libogg-LICENSE.txt` and `libvorbis-LICENSE.txt` at build time. The codec source archives are not included in this source ZIP. `ios/codec-tests/synthetic.ogg` is a generated 437 Hz test tone, not commercial game content.
+
+### iOS v0.14.1 native local resource importer
+
+The iOS build statically links the x86-only Capstone 5.0.3 instruction decoder, fixed to upstream Git commit `5cca00533dadfe53181f1de3525f859769f69b65` in `ios/CapstoneDependency.cmake` (BSD-style and LLVM notices). Upstream license files are copied into the IPA as `capstone-LICENSE.txt` and `capstone-LLVM-LICENSE.txt`. It is used only to decode instructions for the restricted, data-only metadata interpreter ported from the original Android implementation, not to run the Windows executable. No original game data is bundled.

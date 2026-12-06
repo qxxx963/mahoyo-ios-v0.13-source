@@ -27,4 +27,13 @@ class MediaTests(unittest.TestCase):
             self.assertEqual(files,{'voice.hw':'hfa/voice.hw','opening_ja.mp4':'video/opening_ja.mp4'});self.assertEqual((out/files['opening_ja.mp4']).read_bytes(),mp4)
             self.assertFalse((out/'audio-ios').exists());self.assertFalse((out/'hfa').exists());self.assertEqual(p.read_bytes(),b'prefix'+header+ogg+mp4)
             with self.assertRaises(ValueError):index_member('voice.hw',member(p,6,len(header)+len(ogg)-1),out)
+    def test_split_skips_video_but_preserves_map(self):
+        with tempfile.TemporaryDirectory() as t:
+            root=Path(t);p=root/'archive';p.write_bytes(b'prefix' + b'video bytes');out=root/'metadata';out.mkdir()
+            m=member(p,6,11)
+            self.assertEqual(prepare_media({'opening_ja.mp4':m},out,copy_video=False),{'opening_ja.mp4':'video/opening_ja.mp4'})
+            self.assertFalse((out/'video').exists())
+            self.assertEqual(p.read_bytes(),b'prefixvideo bytes')
+            self.assertEqual(prepare_media({'opening_ja.mp4':m},out),{'opening_ja.mp4':'video/opening_ja.mp4'})
+            self.assertEqual((out/'video'/'opening_ja.mp4').read_bytes(),b'video bytes')
 if __name__=='__main__':unittest.main()

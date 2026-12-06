@@ -12,7 +12,7 @@ This repository and the distributed APK contain none of the original game's imag
 
 ## Separate iOS port preview
 
-An experimental iOS 18 port is maintained in [`ios/`](ios/), with its current build and limitations documented in [`IOS-START-HERE.md`](IOS-START-HERE.md). The iOS target does **not** include Steam sign-in, Steam downloads, or the Android JavaSteam layer; it expects users to prepare and import their own local game data. The Android app described below is a separate project path.
+An experimental iOS 18 port is maintained in [`ios/`](ios/), with its current build and limitations documented in [`IOS-START-HERE.md`](IOS-START-HERE.md). The iOS target does **not** include Steam sign-in, Steam downloads, or the Android JavaSteam layer; v0.14.1 adds an experimental on-device installer for the user’s own complete Steam 1.1 game directory (WoH.exe and HFA); desktop-prepared data remains supported. The Android app described below is a separate project path.
 
 ## What you need
 

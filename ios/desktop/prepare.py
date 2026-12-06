@@ -39,12 +39,20 @@ def dimensions(m):
     if not 0<w<=65535 or not 0<h<=65535 or w*h>64*1024*1024: raise ValueError('Image budget')
     return w,h
 
-def prepare(source,output,jar):
+def copy_archives(source, game, names, *, metadata_only=False):
+    if metadata_only:
+        return
+    (game/'archives').mkdir()
+    for name in names:
+        print('Copying',name,flush=True)
+        shutil.copyfile(source/name,game/'archives'/name)
+
+def prepare(source,output,jar,*,metadata_only=False):
     source,output,jar=source.resolve(),output.resolve(),jar.resolve()
     if output.exists() or output.is_relative_to(source) or source.is_relative_to(output): raise ValueError('Choose a new output folder outside source')
     profile=json.loads((ROOT/'data/steam11-source-profile.json').read_text())
     expected={r['name']:r for r in profile['archives']};actual={p.name for p in source.iterdir() if p.is_file() and p.suffix.lower()=='.hfa'}
-    if actual!=set(expected): raise ValueError('Missing or unsupported HFA files; expected Steam 1.1')
+    if actual!=set(expected): raise ValueError('Missing or unsupported HFA files; expected Steam 1.1. Missing: '+', '.join(sorted(set(expected)-actual))+'; extra: '+', '.join(sorted(actual-set(expected))))
     exe=source/'WoH.exe'
     if sha(exe)!='7a718cfca3fccafd9d7984e41206473a6152098d6e0f7374c52abf1581b6ad9a': raise ValueError('Unsupported executable')
     for name,r in expected.items():
@@ -85,13 +93,13 @@ def prepare(source,output,jar):
         for side in (20,64,80,128,256,512):
             for kind in ('normal','inv'):
                 name=f'alphagradation{"_inv" if kind=="inv" else ""}{side:03}.cbg';r=_convert(read(index[name]),name,game);(game/r['path']).replace(meta/f'window-atlas-{kind}-{side:03}.png')
-        (game/'images').mkdir(exist_ok=True);(game/'archives').mkdir()
-        for name in expected: print('Copying',name,flush=True);shutil.copyfile(source/name,game/'archives'/name)
-        media=prepare_media(index,game)
+        (game/'images').mkdir(exist_ok=True)
+        copy_archives(source,game,expected,metadata_only=metadata_only)
+        media=prepare_media(index,game,copy_video=not metadata_only)
         (meta/'ios-media.json').write_text(json.dumps(media,ensure_ascii=False),encoding="utf-8")
-        (game/'ios-prepared.json').write_text(json.dumps({'schema':3,'buildId':profile['steam']['buildId'],'archives':list(expected)},indent=2))
+        (game/'ios-prepared.json').write_text(json.dumps({'schema':3,'buildId':profile['steam']['buildId'],'archives':list(expected),'metadataOnly':metadata_only},indent=2))
         game.rename(output)
     print('Prepared:',output)
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);p.add_argument('output',type=Path);p.add_argument('--iced-jar',type=Path,required=True);a=p.parse_args();prepare(a.source,a.output,a.iced_jar)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('source',type=Path);p.add_argument('output',type=Path);p.add_argument('--iced-jar',type=Path,required=True);p.add_argument('--metadata-only',action='store_true',help='Generate a MahoyoMetadata sidecar for v0.14+ without copying HFA or MP4');a=p.parse_args();prepare(a.source,a.output,a.iced_jar,metadata_only=a.metadata_only)

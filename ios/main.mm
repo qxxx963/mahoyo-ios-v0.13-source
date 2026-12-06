@@ -20,6 +20,7 @@
     UISegmentedControl *_language;
     NSArray<UIButton *> *_controls;
     BOOL _importing;
+    BOOL _firstAppearance;
     SceneView *_scene;
     MediaSession *_media;
     UIView *_stage;
@@ -49,7 +50,7 @@
     UIButton *b=[UIButton buttonWithType:UIButtonTypeSystem];[b setTitle:title forState:UIControlStateNormal];b.titleLabel.font=[UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];[b setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];b.backgroundColor=[UIColor colorWithWhite:.12 alpha:.72];b.layer.cornerRadius=6;[b addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];return b;
 }
 - (void)viewDidLoad {
-    [super viewDidLoad];self.view.backgroundColor=UIColor.systemBackgroundColor;_runtime=[RuntimeSession new];_media=[MediaSession new];_settings=WOHLoadSettings();[_media setVolumeSettings:_settings];
+    [super viewDidLoad];self.view.backgroundColor=UIColor.blackColor;_runtime=[RuntimeSession new];_media=[MediaSession new];_settings=WOHLoadSettings();[_media setVolumeSettings:_settings];
     UILabel *header=[UILabel new];header.text=@"魔法使之夜 · iOS 18";header.font=[UIFont systemFontOfSize:16 weight:UIFontWeightSemibold];header.textColor=UIColor.whiteColor;
     _language=[[UISegmentedControl alloc] initWithItems:@[@"简中",@"繁中",@"日文",@"English"]];_language.selectedSegmentIndex=0;[_language addTarget:self action:@selector(changeLanguage) forControlEvents:UIControlEventValueChanged];
     UIButton *import=[self button:@"导入" action:@selector(pick)];
@@ -86,7 +87,25 @@
     _extraPanel=[[ExtraPanel alloc]initWithScene:_scene];_extraPanel.translatesAutoresizingMaskIntoConstraints=NO;_extraPanel.onAction=^(NSString *type,NSString *payload){[weakSelf send:type payload:payload];};_extraPanel.onSave=^{[weakSelf saveSlot];};[self.view addSubview:_extraPanel];[self.view addSubview:_output];
     [NSLayoutConstraint activateConstraints:@[[_extraPanel.topAnchor constraintEqualToAnchor:_stage.topAnchor],[_extraPanel.bottomAnchor constraintEqualToAnchor:_stage.bottomAnchor],[_extraPanel.leadingAnchor constraintEqualToAnchor:_stage.leadingAnchor],[_extraPanel.trailingAnchor constraintEqualToAnchor:_stage.trailingAnchor]]];
     _choiceNarrow=[_choicePanel.widthAnchor constraintEqualToAnchor:_choiceOverlay.widthAnchor multiplier:.58];_choiceWide=[_choicePanel.widthAnchor constraintEqualToAnchor:_choiceOverlay.widthAnchor multiplier:.92];_choiceNarrow.active=YES;
-    UILayoutGuide *safe=self.view.safeAreaLayoutGuide;[NSLayoutConstraint activateConstraints:@[[ _stage.topAnchor constraintEqualToAnchor:safe.topAnchor],[ _stage.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],[ _stage.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],[ _stage.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],[_chrome.topAnchor constraintEqualToAnchor:safe.topAnchor constant:2],[_chrome.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:4],[_chrome.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-4],[top.topAnchor constraintEqualToAnchor:_chrome.topAnchor],[top.bottomAnchor constraintEqualToAnchor:_chrome.bottomAnchor],[top.leadingAnchor constraintEqualToAnchor:_chrome.leadingAnchor],[top.trailingAnchor constraintEqualToAnchor:_chrome.trailingAnchor],[_output.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],[_output.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],[_output.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-4],[_output.heightAnchor constraintLessThanOrEqualToConstant:42],[_choicePanel.centerXAnchor constraintEqualToAnchor:_choiceOverlay.centerXAnchor],[_choicePanel.centerYAnchor constraintEqualToAnchor:_choiceOverlay.centerYAnchor],[_choicePanel.heightAnchor constraintEqualToAnchor:_choiceOverlay.heightAnchor multiplier:.83],[_historyView.topAnchor constraintEqualToAnchor:_chrome.bottomAnchor constant:4],[_historyView.bottomAnchor constraintEqualToAnchor:_stage.bottomAnchor],[_historyView.leadingAnchor constraintEqualToAnchor:_stage.leadingAnchor],[_historyView.trailingAnchor constraintEqualToAnchor:_stage.trailingAnchor]]];
+    UILayoutGuide *safe=self.view.safeAreaLayoutGuide;[NSLayoutConstraint activateConstraints:@[[ _stage.topAnchor constraintEqualToAnchor:safe.topAnchor],[ _stage.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],[ _stage.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],[ _stage.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],[_chrome.topAnchor constraintEqualToAnchor:safe.topAnchor constant:2],[_chrome.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:4],[_chrome.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-4],[top.topAnchor constraintEqualToAnchor:_chrome.topAnchor],[top.bottomAnchor constraintEqualToAnchor:_chrome.bottomAnchor],[top.leadingAnchor constraintEqualToAnchor:_chrome.leadingAnchor],[top.trailingAnchor constraintEqualToAnchor:_chrome.trailingAnchor],[_output.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],[_output.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-8],[_output.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-4],[_output.heightAnchor constraintEqualToConstant:72],[_choicePanel.centerXAnchor constraintEqualToAnchor:_choiceOverlay.centerXAnchor],[_choicePanel.centerYAnchor constraintEqualToAnchor:_choiceOverlay.centerYAnchor],[_choicePanel.heightAnchor constraintEqualToAnchor:_choiceOverlay.heightAnchor multiplier:.83],[_historyView.topAnchor constraintEqualToAnchor:_chrome.bottomAnchor constant:4],[_historyView.bottomAnchor constraintEqualToAnchor:_stage.bottomAnchor],[_historyView.leadingAnchor constraintEqualToAnchor:_stage.leadingAnchor],[_historyView.trailingAnchor constraintEqualToAnchor:_stage.trailingAnchor]]];
+}
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if(_firstAppearance)return;_firstAppearance=YES;
+    if([NSFileManager.defaultManager fileExistsAtPath:Importer.destination.path]){[self openRuntime];return;}
+    _output.text=@"尚未导入游戏资源。点击「导入」选择含 WoH.exe 和 52 个 HFA 的完整 Steam 1.1 游戏目录（也支持旧准备包）。";
+    _output.hidden=NO;
+}
+- (void)showStartupError:(NSString *)title error:(NSError *)error {
+    NSString *reason=error.localizedDescription?:@"未知错误";
+    NSString *detail=[NSString stringWithFormat:@"%@\n\n诊断：%@ (%ld) · v%@",reason,error.domain?:@"Mahoyo",(long)error.code,[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"]?:@"0.14.1"];
+    _output.text=detail;_output.hidden=NO;
+    [NSUserDefaults.standardUserDefaults setObject:detail forKey:@"woh.lastImportDiagnostic"];
+    if(self.presentedViewController)return; // The status box remains readable if a modal is still dismissing.
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:detail preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"复制诊断" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){UIPasteboard.generalPasteboard.string=detail;}]];
+    [a addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
 }
 - (void)updateChoice:(NSDictionary *)state {
     NSDictionary *choice=[state[@"choice"] isKindOfClass:NSDictionary.class]?state[@"choice"]:nil;
@@ -218,11 +237,38 @@
 - (void)toggleSkip {[self send:@"skip" payload:([_state[@"skipping"] boolValue]?@"0":@"1")];}
 - (void)hideText {[self send:@"hide" payload:@""];}
 - (void)returnTitle {UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"返回标题画面？" message:@"尚未保存的进度可能丢失。" preferredStyle:UIAlertControllerStyleAlert];[alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];[alert addAction:[UIAlertAction actionWithTitle:@"返回标题" style:UIAlertActionStyleDestructive handler:^(__unused UIAlertAction *a){[self send:@"title" payload:@""];}]];[self presentViewController:alert animated:YES completion:nil];}
-- (void)pick { if(_importing)return; UIDocumentPickerViewController *p=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeFolder] asCopy:NO];p.delegate=self;[self presentViewController:p animated:YES completion:nil]; }
+- (void)pick {
+    if(_importing||_rewinding||_settingsOpen||self.presentedViewController)return;
+    if([NSFileManager.defaultManager fileExistsAtPath:Importer.destination.path]){
+        UIAlertController *a=[UIAlertController alertControllerWithTitle:@"游戏资源已安装" message:@"为保护存档，本版本不覆盖已有安装。" preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"打开游戏" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){[self openRuntime];}]];
+        [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];[self presentViewController:a animated:YES completion:nil];return;
+    }
+    UIDocumentPickerViewController *p=[[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeFolder] asCopy:NO];p.delegate=self;[self presentViewController:p animated:YES completion:nil];
+}
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     NSURL *source=urls.firstObject;if(!source||_importing)return;_importing=YES;NSString *lang=self.language;
-    for(UIButton *b in _controls)b.enabled=NO;_language.enabled=NO;_output.text=@"正在复制到应用沙盒…";
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{NSError *e=nil;BOOL ok=[Importer importFolder:source language:lang error:&e];NSString *message=ok?@"导入完成（仅初步结构检查）。点击打开 Runtime。":(e.localizedDescription?:@"导入失败");dispatch_async(dispatch_get_main_queue(),^{self->_output.text=message;self->_output.hidden=NO;self->_importing=NO;for(UIButton *b in self->_controls)b.enabled=YES;self->_language.enabled=YES;});});
+    for(UIButton *b in _controls)b.enabled=NO;_language.enabled=NO;
+    _output.text=@"正在读取资源… 请保持应用在前台。";_output.hidden=NO;
+    BOOL oldIdleTimer=UIApplication.sharedApplication.idleTimerDisabled;UIApplication.sharedApplication.idleTimerDisabled=YES;
+    void (^beginImport)(void)=^{
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{@autoreleasepool{
+            NSError *e=nil;
+            BOOL ok=[Importer importFolder:source language:lang progress:^(NSString *message,double fraction){
+                dispatch_async(dispatch_get_main_queue(),^{if(self->_importing){self->_output.text=[NSString stringWithFormat:@"%@\n安装进度：%.0f%%（请保持前台）",message,100*fraction];self->_output.hidden=NO;}});
+            } error:&e];
+            dispatch_async(dispatch_get_main_queue(),^{
+                UIApplication.sharedApplication.idleTimerDisabled=oldIdleTimer;
+                self->_importing=NO;for(UIButton *b in self->_controls)b.enabled=YES;self->_language.enabled=YES;
+                if(ok){self->_output.text=@"导入完成，正在打开游戏…";self->_output.hidden=NO;[self openRuntime];}
+                else [self showStartupError:@"资源导入未完成" error:e];
+            });
+        }});
+    };
+    // Ensure the folder picker is gone before presenting a possible import alert.
+    if(self.presentedViewController==controller&&!controller.isBeingDismissed)[controller dismissViewControllerAnimated:YES completion:beginImport];
+    else if(controller.transitionCoordinator){if(![controller.transitionCoordinator animateAlongsideTransition:nil completion:^(__unused id<UIViewControllerTransitionCoordinatorContext> context){beginImport();}])beginImport();}
+    else beginImport();
 }
 - (void)display:(NSDictionary *)state error:(NSError *)error {
     if(!state){_state=nil;[_extraPanel update:nil];_extraButton.enabled=NO;[self updateHistory:nil];_choiceOverlay.hidden=YES;_choiceRevision=nil;[_runtime close];[_media close];_stage.hidden=YES;_output.text=error.localizedDescription?:@"No runtime snapshot";_output.hidden=NO;return;}
@@ -230,14 +276,19 @@
     NSString *message=[state[@"error"] isKindOfClass:NSString.class]?state[@"error"]:@"";if(!message.length)message=[state[@"notice"] isKindOfClass:NSString.class]?state[@"notice"]:@"";
     if(message.length){_output.text=message;_output.hidden=NO;}else _output.hidden=YES;
 }
-- (void)openRuntime {if(_rewinding)return;NSError *e=nil;NSURL *root=Importer.destination;if(![Importer validate:root language:self.language error:&e]){[self display:nil error:e];return;} if(![_media openRoot:root error:&e]||![_scene openRoot:root error:&e]){[self display:nil error:e];return;}
-    _choiceRevision=nil;_historyRevision=nil;NSDictionary *s=[_runtime openRoot:root language:self.language error:&e];_stage.hidden=(s==nil);_nextTick=0;[_media setSuspended:_suspended];[self display:s error:e];if(s)[self applySettings];
+- (void)openRuntime {if(_rewinding||_importing)return;NSError *e=nil;NSURL *root=Importer.destination;
+    if(![Importer validate:root language:self.language error:&e]){[self display:nil error:e];[self showStartupError:@"资源未就绪" error:e];return;}
+    if(![_media openRoot:root error:&e]||![_scene openRoot:root error:&e]){[self display:nil error:e];[self showStartupError:@"音频或 Metal 初始化失败" error:e];return;}
+    _choiceRevision=nil;_historyRevision=nil;NSDictionary *s=[_runtime openRoot:root language:self.language error:&e];_stage.hidden=(s==nil);_nextTick=0;[_media setSuspended:_suspended];[self display:s error:e];if(!s){[self showStartupError:@"游戏核心初始化失败" error:e];return;}
+    NSString *startupIssue=[s[@"error"] isKindOfClass:NSString.class]?s[@"error"]:nil;
+    if(startupIssue.length){NSError *issue=[NSError errorWithDomain:@"MahoyoRuntime" code:3 userInfo:@{NSLocalizedDescriptionKey:startupIssue}];[self showStartupError:@"游戏核心报告错误" error:issue];return;}
+    [self applySettings];
     if(!_clock){_clock=[CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];[_clock addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(suspend) name:UIApplicationWillResignActiveNotification object:nil];[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(resumeGame) name:UIApplicationDidBecomeActiveNotification object:nil];}}
 - (void)receiveMediaEvent:(NSString *)type payload:(NSString *)payload {
     if(_rewinding){if([type isEqual:@"audioEnded"]||[type isEqual:@"audioError"])[_deferredMediaEvents addObject:@[type,payload]];return;}
     [self send:type payload:payload];
 }
-- (void)send:(NSString *)type payload:(NSString *)payload {if(_rewinding)return;NSError *e=nil;NSDictionary *s=[_runtime command:type payload:payload error:&e];[self display:s error:e];}
+- (void)send:(NSString *)type payload:(NSString *)payload {if(_rewinding||_importing||!_state)return;NSError *e=nil;NSDictionary *s=[_runtime command:type payload:payload error:&e];[self display:s error:e];}
 - (void)tick:(CADisplayLink *)link {if(_suspended||_settingsOpen||_rewinding||!_state)return;[_media poll:link.timestamp];[_scene refreshTextCursorAtTime:link.timestamp];NSNumber *delay=_state[@"nextTickMs"];if(![delay isKindOfClass:NSNumber.class]||delay.doubleValue<=0){_nextTick=0;return;}if(link.timestamp<_nextTick)return;uint64_t ms=(uint64_t)(CACurrentMediaTime()*1000.);[_runtime waveClock:ms];[self send:@"tick" payload:[NSString stringWithFormat:@"%llu",(unsigned long long)ms]];_nextTick=link.timestamp+MAX(0.016,delay.doubleValue/1000.);}
 - (void)frame:(NSDictionary *)s issue:(NSString *)issue {if(_state!=s||_suspended||_rewinding)return;if(issue.length){_output.text=[@"Render preview: " stringByAppendingString:issue];_output.hidden=NO;return;}if([s[@"waiting"] isEqual:@"transitionReady"]&&[s[@"transition"] isKindOfClass:NSDictionary.class]){id ack=s[@"alphaRulePrepareAck"];id token=s[@"transition"][@"id"];if([ack isKindOfClass:NSString.class]&&[ack length])[self send:@"transitionReady" payload:ack];else if([token isKindOfClass:NSNumber.class])[self send:@"transitionReady" payload:[token stringValue]];}}
 - (void)suspend {if(!_state)return;_suspended=YES;[_media setSuspended:YES];[self send:@"pause" payload:@""];}
