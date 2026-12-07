@@ -1,0 +1,5 @@
+#include "SettingsMath.h"
+#include "WarmImages.h"
+#include <cassert>
+#include <iostream>
+int main(){using namespace woh_ios;assert(textSpeedSetting(0)==0&&textSpeedSetting(1)==10&&textSpeedSetting(110)==100);assert(autoDelaySetting(-1)==500&&autoDelaySetting(20000)==10000);assert(volumeSetting(-5)==0&&volumeSetting(120)==100);assert(settingGain(.8f,50,25)==.1f);assert(settingGain(1,0,100)==0);assert(settingGain(NAN,100,100)==0);assert(fadeGain(.8f,1,2)==.4f);assert(fadeGain(.8f,3,2)==0);assert(fadeGain(.8f,-1,2)==.8f);assert(fadeGain(.8f,1,0)==0);assert(channelSetting("bgm")=="bgm"&&channelSetting("voice")=="voice"&&channelSetting("se3")=="se");auto range=warmSmallRange("img001.mzp",0,0,1,1);assert(range.size()==4&&range[0]=="img001.mzp"&&range[3]=="img001_01_01.mzp");assert(warmSmallRange("a.mzp",0,0,1,3).size()==8);assert(warmSmallRange("a.mzp",0,0,2,3).empty());assert(warmSmallRange("a.mzp",0,0,9999,9999).empty());assert(warmSmallRange("../a.mzp",0,0,0,0).empty());assert(warmSmallRange("a.mzp",1,0,0,0).empty());std::cout<<"settings math and bounded prefetch passed\n";}
