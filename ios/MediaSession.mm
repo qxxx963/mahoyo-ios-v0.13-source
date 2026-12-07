@@ -31,7 +31,8 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
 - (void)nextHistoryClip;
 @end
 @implementation MediaSession {
-    NSDictionary<NSString *,NSNumber *> *_volumeSettings; float _historyBaseGain,_movieBaseGain;
+    woh_ios::BgmDuck _bgmDuck;
+    NSDictionary<NSString *,NSNumber *> *_volumeSettings; float _historyBaseGain,_movieBaseGain; int _historyActorSlot;
     NSURL *_root; NSDictionary *_files; NSString *_language;
     AVAudioEngine *_engine; std::unique_ptr<woh_ios::PackedAssets> _packed;
     NSMutableDictionary<NSString *,AudioTrack *> *_tracks;
@@ -91,13 +92,18 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
     [self emitAudio:success?@"audioEnded":@"audioError" track:t reason:reason];
 }
 - (float)gain:(float)base category:(NSString *)category {
-    NSNumber *master=_volumeSettings[@"master"],*channel=_volumeSettings[category];return woh_ios::settingGain(base,master?master.intValue:100,channel?channel.intValue:100);
+    NSNumber *channel=_volumeSettings[category];return woh_ios::configuredGain(base,100,channel?channel.intValue:100,[_volumeSettings[@"muted"] boolValue],[category isEqual:@"bgm"]?_bgmDuck.gain():1.f);
 }
 - (NSString *)categoryForChannel:(NSString *)channel {auto key=woh_ios::channelSetting(channel.UTF8String?:"");return [NSString stringWithUTF8String:key.data()];}
+- (float)actorGain:(float)base slot:(int)slot {NSNumber *v=_volumeSettings[[NSString stringWithFormat:@"actorVolume%d",slot]],*e=_volumeSettings[[NSString stringWithFormat:@"actorEnabled%d",slot]];return woh_ios::actorSettingGain(base,v?v.intValue:100,e?e.boolValue:YES);}
+- (int)actorSlot:(NSString *)path {return woh_ios::actorPathIndex(path.UTF8String?:"");}
+- (void)markActorSeen:(int)slot {if(slot<0||slot>=15)return;NSString *key=[NSString stringWithFormat:@"%d",slot];NSUserDefaults *d=NSUserDefaults.standardUserDefaults;NSMutableDictionary *seen=[[d dictionaryForKey:@"woh.voiceSeen"] mutableCopy]?:[NSMutableDictionary new];if(![seen[key] boolValue]){seen[key]=@YES;[d setObject:seen forKey:@"woh.voiceSeen"];}}
+- (float)trackGain:(AudioTrack *)t {NSString *cat=[self categoryForChannel:t.channel];float base=[self gain:t.baseGain category:cat];return [cat isEqual:@"voice"]?[self actorGain:base slot:[self actorSlot:t.path]]:base;}
+- (float)historyVoiceGain {return [self actorGain:[self gain:_historyBaseGain category:@"voice"] slot:_historyActorSlot];}
 - (void)setVolumeSettings:(NSDictionary<NSString *,NSNumber *> *)settings {
-    _volumeSettings=[settings copy];for(AudioTrack *t in _tracks.allValues)t.player.volume=[self gain:t.baseGain category:[self categoryForChannel:t.channel]];
+    _volumeSettings=[settings copy];for(AudioTrack *t in _tracks.allValues)t.player.volume=[self trackGain:t];
     _retiring.player.volume=[self gain:woh_ios::fadeGain(_retireGain,_retireElapsed,_retireDuration) category:@"bgm"];
-    _historyPlayer.volume=[self gain:_historyBaseGain category:@"voice"];_movie.volume=[self gain:_movieBaseGain category:@"movie"];
+    _historyPlayer.volume=[self historyVoiceGain];_movie.volume=[self gain:_movieBaseGain category:@"movie"];
 }
 - (void)clearRetiring {[_retiring.player stop];_retiring=nil;}
 - (void)retire:(AudioTrack *)t duration:(double)duration { [self clearRetiring];if(t.player&&duration>0){_retiring=t;_retireDuration=duration/1000.;_retireElapsed=0;_retireGain=t.baseGain;}else{[t.player stop];} }
@@ -112,13 +118,13 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
                 try{if([name hasSuffix:@".hw"]&&_packed)p=[[VorbisPlayer alloc]initWithEngine:_engine range:_packed->range(name.UTF8String) loop:[a[@"loop"] boolValue] region:MD(a[@"loopRegion"]) error:&error];}
                 catch(const std::exception& e){error=[NSError errorWithDomain:@"MahoyoMedia" code:4 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithUTF8String:e.what()]}];}
                 if(!p){[self finishTrack:t success:NO reason:error.localizedDescription?:@"Missing packed audio"];continue;}
-                t.player=p;__weak MediaSession *weakSelf=self;__weak AudioTrack *weakTrack=t;
+                t.player=p;if([[self categoryForChannel:channel] isEqual:@"voice"])[self markActorSeen:[self actorSlot:path]];__weak MediaSession *weakSelf=self;__weak AudioTrack *weakTrack=t;
                 p.onFinished=^(BOOL success,NSString *reason){MediaSession *s=weakSelf;AudioTrack *track=weakTrack;if(!s||!track)return;if(s->_retiring==track)[s clearRetiring];else if(s->_tracks[track.channel]==track)[s finishTrack:track success:success reason:reason];};
             }
         }
         // Approximate Android's cubic stereo pan with AVAudioPlayerNode balance.
         double q=(MAX(0,MIN(128,MN(a[@"pan"],64)))-64)/64.;double attenuation=pow(10.,-fabs(q*q*q)*5.);
-        t.baseGain=Gain(a[@"volume"]);t.player.volume=[self gain:t.baseGain category:[self categoryForChannel:channel]];t.player.pan=(float)((q>=0?1:-1)*(1-attenuation));
+        t.baseGain=Gain(a[@"volume"]);t.player.volume=[self trackGain:t];t.player.pan=(float)((q>=0?1:-1)*(1-attenuation));
         if(t.player&&[self allowed]&&!t.player.playing&&!t.finished&&![t.player play])[self finishTrack:t success:NO reason:@"play audio failed"];
     }
 }
@@ -163,7 +169,7 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
     try{if(_packed&&[name hasSuffix:@".hw"])player=[[VorbisPlayer alloc]initWithEngine:_engine range:_packed->range(name.UTF8String) loop:NO region:nil error:NULL];}catch(const std::exception&){}
     if(!player){[self finishHistory:NO];return;}
     _historyBaseGain=woh_ios::historyGain((int)MAX(0,MIN(100,MN(clip[@"rowVolumePercent"],100))),(int)MAX(0,MIN(100,MN(clip[@"actorGainPercent"],100))));
-    player.volume=[self gain:_historyBaseGain category:@"voice"];
+    _historyActorSlot=[self actorSlot:path];[self markActorSeen:_historyActorSlot];player.volume=[self historyVoiceGain];
     double q=(MAX(0,MIN(128,MN(clip[@"pan"],64)))-64)/64.;player.pan=(float)((q>=0?1:-1)*(1-pow(10.,-fabs(q*q*q)*5.)));
     _historyPlayer=player;__weak MediaSession *weakSelf=self;__weak VorbisPlayer *weakPlayer=player;NSString *pair=_historyPair;
     player.onFinished=^(BOOL success,NSString *reason){MediaSession *s=weakSelf;VorbisPlayer *p=weakPlayer;
@@ -182,6 +188,7 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
 - (void)update:(NSDictionary *)snapshot {if(!_root)return;_language=MS(snapshot[@"language"]);[self updateAudio:snapshot[@"audio"]];[self updateHistoryReplay:[snapshot[@"scene"] isEqual:@"history"]?MD(snapshot[@"historyReplay"]):nil];[self updateMovie:MD(snapshot[@"movie"])];}
 - (void)poll:(CFTimeInterval)time {
     BOOL allow=[self allowed];double dt=_lastPoll>0?MAX(0,MIN(0.25,time-_lastPoll)):0;_lastPoll=time;
+    if(allow){AudioTrack *voice=_tracks[@"voice"];BOOL speaking=voice.player.playing&&!voice.finished;if(_bgmDuck.tick(dt,speaking,[_volumeSettings[@"bgmAuto"] boolValue])){AudioTrack *bgm=_tracks[@"bgm"];if(bgm.player)bgm.player.volume=[self trackGain:bgm];}}
     if(allow&&_retiring){_retireElapsed+=dt;if(_retireElapsed>=_retireDuration)[self clearRetiring];else _retiring.player.volume=[self gain:woh_ios::fadeGain(_retireGain,_retireElapsed,_retireDuration) category:@"bgm"];}
     if(!_movie||_movieFailed)return;AVPlayerItem *item=_movie.currentItem;
     if(item.status==AVPlayerItemStatusFailed||_movie.status==AVPlayerStatusFailed){[self movieError:item.error.localizedDescription?:_movie.error.localizedDescription?:@"AVPlayer failed"];return;}
@@ -191,6 +198,6 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
         [player seekToTime:CMTimeMake((int64_t)MIN(_seekTarget,_movieDuration),1000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL done){dispatch_async(dispatch_get_main_queue(),^{MediaSession *s=weakSelf;if(!s||s->_movie!=player||s->_seekActive!=serial)return;s->_seeking=NO;if(!done){[s movieError:@"Movie seek failed"];return;}s->_seekDone=serial;if(serial==s->_seekRequested)[s emitMovie:@"movieSeeked" payload:[s moviePayload]];});}];return;}
     [self syncPlayback];if(!_seeking&&!_moviePaused&&_seekDone==_seekRequested&&time-_lastPosition>=0.1){_lastPosition=time;[self emitMovie:@"moviePosition" payload:[self moviePayload]];}
 }
-- (void)close {++_generation;[self cancelHistory];[self stopMovie];[self clearRetiring];for(AudioTrack *t in _tracks.allValues){[t.player stop];}[_tracks removeAllObjects];[_engine stop];_engine=nil;_packed.reset();_root=nil;_files=nil;_lastPoll=0;}
+- (void)close {++_generation;[self cancelHistory];[self stopMovie];[self clearRetiring];for(AudioTrack *t in _tracks.allValues){[t.player stop];}[_tracks removeAllObjects];[_engine stop];_engine=nil;_packed.reset();_root=nil;_files=nil;_lastPoll=0;_bgmDuck=woh_ios::BgmDuck{};}
 - (void)dealloc {if(_interruptObserver)[NSNotificationCenter.defaultCenter removeObserver:_interruptObserver];[self close];}
 @end

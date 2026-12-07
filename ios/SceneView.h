@@ -9,6 +9,7 @@
 - (BOOL)openRoot:(NSURL *)root error:(NSError **)error;
 - (void)showState:(NSDictionary *)state;
 - (void)refreshFont;
+- (void)setTextPreferences:(NSDictionary<NSString *,NSNumber *> *)values;
 #ifdef __cplusplus
 // Compose original menu sprites in the final display pass, not in save thumbnails.
 - (BOOL)showPCMenuFrame:(const woh_ios::PCMenuFrame &)frame window:(UIImage *)window title:(UIImage *)title atlas:(UIImage *)atlas owner:(id)owner;
@@ -18,6 +19,7 @@
 // Capture the last composed game frame, excluding iOS overlays. Main-thread, save only.
 - (UIImage *)saveThumbnail;
 - (void)refreshTextCursorAtTime:(CFTimeInterval)time;
+- (void)suspendTextCursor;
 // Decode frontend images away from the main render/audio thread. Completion is on main.
 - (void)loadChoiceImage:(NSString *)name language:(NSString *)language completion:(void (^)(UIImage *image))completion;
 - (void)loadExtraImage:(NSString *)name language:(NSString *)language crop:(CGRect)crop maxSize:(CGFloat)maxSize completion:(void (^)(UIImage *image))completion;

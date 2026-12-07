@@ -1,0 +1,1 @@
+PASS: 56 native title/composer rows, 4 position constants, 3 crop dimensions

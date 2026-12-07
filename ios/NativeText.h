@@ -16,6 +16,20 @@ inline size_t next(View s,size_t i){return i+((s[i]>=0xd800&&s[i]<=0xdbff&&i+1<s
 inline int count(View s){int n=0;for(size_t i=0;i<s.size();i=next(s,i))++n;return n;}
 inline View prefix(View s,int n){size_t i=0;for(;i<s.size()&&n>0;--n)i=next(s,i);return s.substr(0,i);}
 inline int rubyVisible(int visible,int base,int reading){if(visible<=0||base<=0||reading<=0)return 0;if(visible>=base)return reading;return int((int64_t(visible)*reading+base-1)/base);}
+// A completed prefix is opaque; at most one following Unicode scalar fades.
+// Ruby retains the existing proportional count rule, including when a base fades.
+struct RevealSlice{int solid=0,partial=0,rubySolid=0,rubyPartial=0;float partialAlpha=0;};
+inline RevealSlice revealSlice(int visible,int start,int base,int reading,int alpha8){
+ RevealSlice s;if(base<=0||start<0)return s;
+ const int64_t delta=int64_t(visible)-start;
+ s.solid=int(std::clamp<int64_t>(delta,0,base));
+ s.partial=(delta>=0&&delta<base&&alpha8>0)?1:0;
+ s.partialAlpha=s.partial?std::clamp(alpha8,0,255)/255.f:0;
+ s.rubySolid=rubyVisible(s.solid,base,reading);
+ s.rubyPartial=rubyVisible(s.solid+s.partial,base,reading)-s.rubySolid;
+ return s;
+}
+inline View scalarSlice(View s,int from,int n){auto begin=prefix(s,from).size();return prefix(s.substr(begin),n);}
 inline bool starts(View s,size_t i,View q){return i<=s.size()&&s.substr(i,q.size())==q;}
 inline int nativeLong(View s,size_t i){while(i<s.size()&&View(u" \t\n\r\f\v").find(s[i])!=View::npos)++i;bool neg=i<s.size()&&s[i]==u'-';if(i<s.size()&&(neg||s[i]==u'+'))++i;int64_t value=0,limit=neg?2147483648LL:2147483647LL;for(;i<s.size();++i){char16_t c=s[i];int d=c>=u'0'&&c<=u'9'?c-u'0':c>=u'０'&&c<=u'９'?c-u'０':-1;if(d<0)break;if(value>(limit-d)/10)return neg?INT32_MIN:INT32_MAX;value=value*10+d;}return int(neg?-value:value);}
 struct Ruby{String value;int x=0,y=0;bool fixed=false;float left(float bx,float bw,float rw,float scale=1)const{return fixed?73*scale:bx+(bw-rw)/2+x*scale;}};
@@ -35,14 +49,31 @@ inline bool spacing(const Token&t){if(t.base.empty()||!t.reading.value.empty())r
 inline bool lineEndAfter(const std::vector<Token>&t,size_t i){size_t j=i+1;while(j<t.size()&&!t[j].newline&&(t[j].base.empty()||spacing(t[j])))++j;return j==t.size()||t[j].newline;}
 inline bool hanging(const std::vector<Token>&t,size_t i){const auto& a=t[i];return a.reading.value.empty()&&count(a.base)==1&&View(u".,。、，．!?！？:;：；」』\"'”’)]}）］｝〉》】〕〗〙〛…‥").find(a.base)!=View::npos&&lineEndAfter(t,i);}
 struct Glyph{Token token;int start=0,characters=0;float x=0,baseline=0,width=0,rubyX=0,rubyY=0;};
-struct Layout{std::vector<Glyph> glyphs;int characters=0;float rightEdge=0,rubyTop=0;};
+struct Layout{std::vector<Glyph> glyphs;int characters=0;float rightEdge=0,rubyTop=0,leftEdge=0;};
+// Switch Witch kinsoku lists: conservative one-cell overhang, not a full PC line-break implementation.
+inline bool noLineStart(const Token&t){return t.reading.value.empty()&&count(t.base)==1&&View(u".,-!?:;！？．，。、：；」』）】》”’ー～ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ々").find(t.base)!=View::npos;}
+inline bool noLineEnd(const Token&t){return t.reading.value.empty()&&count(t.base)==1&&View(u"・「『（【“‘").find(t.base)!=View::npos;}
 // Measure must return the width of the complete token with the requested face and size.
 // All glyph positions are derived from the complete text, never the visible prefix.
 template<class Measure> Layout layout(std::vector<Token> tokens,float width,float font,float ascent,float rubyAscent,Measure measure){Layout p;p.rightEdge=width;p.rubyTop=0;float x=0,y=ascent+font*.65f;
- for(size_t i=0;i<tokens.size();++i){auto&t=tokens[i];if(t.newline){x=0;y+=font*1.65f;continue;}int n=count(t.base);if(spacing(t)&&lineEndAfter(tokens,i)){p.characters+=n;continue;}
-  float w=measure(t.base,font,t.italic),rw=measure(t.reading.value,font*.45f,t.italic);bool hang=x>0&&x<=width+.01f&&hanging(tokens,i);if(!t.noWrap&&x+w>width&&x>0&&!hang){x=0;y+=font*1.65f;}if(hang&&x+w>width)p.rightEdge=std::max(p.rightEdge,x+w+std::max(1.f,font*.065f)/2+1);
-  float rx=t.reading.left(x,w,rw),ry=y-font*1.05f+t.reading.y;if(!t.reading.value.empty())p.rubyTop=std::min(p.rubyTop,ry-rubyAscent-std::max(1.f,font*.45f*.065f)/2-1);
+ const float pad=std::max(1.f,font*.065f)/2+1;
+ for(size_t i=0;i<tokens.size();++i){auto&t=tokens[i];if(t.newline){x=0;y+=font*1.65f;continue;}int n=count(t.base);if(!n)continue; // zero-width ruby bases cannot stop a later reveal
+  if(spacing(t)&&lineEndAfter(tokens,i)){p.characters+=n;continue;}
+  float w=measure(t.base,font,t.italic),rw=measure(t.reading.value,font*.45f,t.italic);
+  bool hang=x>0&&x<=width+.01f&&(hanging(tokens,i)||noLineStart(t));
+  // Keep an opening mark with the next glyph if both fit on a fresh line. Explicit @o wins.
+  bool openWrap=false;if(!t.noWrap&&noLineEnd(t)&&i+1<tokens.size()&&!tokens[i+1].newline&&!tokens[i+1].noWrap){const auto& next=tokens[i+1];float pair=w+measure(next.base,font,next.italic);openWrap=pair<=width+.01f&&x+pair>width+.01f;}
+  if(!t.noWrap&&x>0&&((x+w>width&&!hang)||openWrap)){x=0;y+=font*1.65f;}
+  float rx=t.reading.left(x,w,rw),ry=y-font*1.05f+t.reading.y;
+  if(!t.reading.value.empty()){
+   p.rubyTop=std::min(p.rubyTop,ry-rubyAscent-std::max(1.f,font*.45f*.065f)/2-1);
+   p.leftEdge=std::min(p.leftEdge,rx-pad);p.rightEdge=std::max(p.rightEdge,rx+rw+pad);
+  }
+  if(x+w>width)p.rightEdge=std::max(p.rightEdge,x+w+pad);
   p.glyphs.push_back({std::move(t),p.characters,n,x,y,w,rx,ry});p.characters+=n;x+=w;
  }return p;}
+// Clip overhang to the logical screen, not the nominal text column. Bad offsets cannot expand the viewport.
+struct ClipBounds{float left,right,top;};
+inline ClipBounds clipBounds(const Layout&p,float x,float y,float font,bool cursor,bool pageCursor=false){return {std::max(-x,p.leftEdge),std::min(1920.f-x,p.rightEdge+(cursor?font*.70f*(pageCursor?60.f/45.f:1.f):0)),std::max(-y,std::min(0.f,p.rubyTop-font*.2f))};}
 inline float scroll(const Layout&p,int visible,float font,float height){float tail=0;for(const auto&g:p.glyphs)if(visible>g.start)tail=g.baseline-font*.2f+font*.25f;return std::max(0.f,tail-height);}
 }

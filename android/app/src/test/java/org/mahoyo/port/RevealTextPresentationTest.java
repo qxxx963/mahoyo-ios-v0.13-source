@@ -10,7 +10,7 @@ public final class RevealTextPresentationTest {
             .put("version",version).put("runtimeEpoch","1").put("language","ja").put("module","authored.chs")
             .put("modulePc",128).put("instructions",500).put("textLine",12).put("windowMode",0)
             .put("text",new JSONArray().put(new JSONObject().put("text","Authored reveal text")
-                .put("visibleCharacters",visible).put("activeFrom",0).put("cursor",false).put("x",300).put("fontSize",52)));
+                .put("visibleCharacters",visible).put("nextGlyphAlpha8",version%256).put("readFades",new JSONArray().put(new JSONObject().put("alpha8",version%256))).put("activeFrom",0).put("cursor",false).put("x",300).put("fontSize",52)));
     }
     @Test public void delayedFramesKeepRevealingWithoutWaitingForFinalSentence()throws Exception{
         int presented=0;

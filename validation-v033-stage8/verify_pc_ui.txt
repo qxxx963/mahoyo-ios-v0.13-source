@@ -1,0 +1,15 @@
+PASS 0x10cd0c: music row = page*24+cell
+PASS 0x10cd28: music X step 580, origin 120
+PASS 0x10cd37: music Y step 96, origin 141
+PASS 0x10cd49: 56 track bound
+PASS 0x10cd53: 56-byte track record
+PASS 0x10cdc4: music 528x72 size arguments
+PASS 0x0f19de: save per-cell X offset 7
+PASS 0x0f19e6: save per-cell Y offset 12
+PASS 0x0f1a96: save secondary rectangle X offset 221
+PASS 0x0f1aa1: save secondary rectangle 28x40
+PASS 0x0f277a: detail text arguments 60,22 relative to sub-surface
+PASS 0x0f2ae5: detail text arguments 230,21
+PASS 0x0f2dfc: detail text arguments 1147,22
+PASS 0x0f30d5: detail text arguments 70,85
+14/14 signature checks passed; arguments not equivalent to full render verification.

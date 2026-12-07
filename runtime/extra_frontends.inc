@@ -16,10 +16,11 @@
     void galleryAction(uint64_t generation,const std::string& action,int group,int variant){
         if(mode!="gallery"||generation!=frontendGeneration)return;
         if(action=="back"){if(galleryGroup>=0)galleryGroup=galleryVariant=-1;else title();return;}
+        if(action=="focus"){if(galleryGroup<0&&galleryData().find(group))galleryFocus=group;return;}
         if(action=="select"){auto variants=galleryVariants(group);if(variants.empty())return;galleryGroup=galleryFocus=group;galleryVariant=variants.front()->index;return;}
         if(group!=galleryGroup||group<0)return;auto variants=galleryVariants(group);
         if(action=="variant"){for(const auto* v:variants)if(v->index==variant){galleryVariant=variant;return;}return;}
-        if(action=="next"||action=="previous"){auto found=std::find_if(variants.begin(),variants.end(),[&](const auto* v){return v->index==galleryVariant;});if(found!=variants.end()){auto index=int(found-variants.begin());index=(index+(action=="next"?1:-1)+int(variants.size()))%int(variants.size());galleryVariant=variants[size_t(index)]->index;}return;}
+        if(action=="next"||action=="previous"){auto found=std::find_if(variants.begin(),variants.end(),[&](const auto* v){return v->index==galleryVariant;});if(found!=variants.end()){auto index=int(found-variants.begin());index+=action=="next"?1:-1;if(index<0||index>=int(variants.size()))galleryGroup=galleryVariant=-1;else galleryVariant=variants[size_t(index)]->index;}return;}
         throw mahoyo::vm::Error("Unsupported gallery action");
     }
     std::string galleryJson()const{
@@ -58,5 +59,5 @@
     void musicEnded(){if(mode!="music"||musicPhase!="playing"||musicRow<0)return;const int next=musicRepeat?musicRow:musicData().adjacent(musicRow,1,commonFlags());if(next>=0)startMusicNow(next);else{musicRow=-1;musicPhase="idle";}}
     std::string musicJson()const{
         if(mode!="music"||!musicCatalog)return "null";std::ostringstream out;out<<"{\"id\":"<<frontendGeneration<<",\"phase\":"<<quote(musicPhase)<<",\"row\":"<<musicRow<<",\"selected\":"<<musicLast<<",\"repeat\":"<<(musicRepeat?"true":"false")<<",\"tracks\":[";bool first=true;
-        for(const auto& t:musicCatalog->tracks){bool allowed=mahoyo::extra::Music::unlocked(t,commonFlags());if(!first)out<<',';first=false;out<<"{\"row\":"<<t.row<<",\"unlocked\":"<<(allowed?"true":"false");if(allowed)out<<",\"atlas\":"<<quote(resourceName(t.atlas))<<",\"crop\":["<<t.crop[0]<<','<<t.crop[1]<<','<<t.crop[2]<<','<<t.crop[3]<<']';out<<'}';}return out.str()+"]}";
+        for(const auto& t:musicCatalog->tracks){bool allowed=mahoyo::extra::Music::unlocked(t,commonFlags());if(!first)out<<',';first=false;out<<"{\"row\":"<<t.row<<",\"unlocked\":"<<(allowed?"true":"false")<<",\"atlasPage\":"<<(t.atlas[7]-'1')<<",\"atlasCell\":"<<(t.crop[0]/528*14+t.crop[1]/72);if(allowed)out<<",\"atlas\":"<<quote(resourceName(t.atlas))<<",\"crop\":["<<t.crop[0]<<','<<t.crop[1]<<','<<t.crop[2]<<','<<t.crop[3]<<']';out<<'}';}return out.str()+"]}";
     }

@@ -1,0 +1,11 @@
+# Stage 12 / Build 343 — history UI resource pass
+
+Changes to the existing iOS TextKit backlog only:
+- Replace the bottom generic Back button with the localized original 04_02_help_*_2.cbg guide and a top-right touch target, on both Metal and CPU paths. Plain text fallback only if art is unavailable.
+- Use actual scroll_bar.cbg rail and knob cells (0,0,44,944 and 44,8,28,152). Reserve the right 62 design pixels in the viewport, keep a viewport-pinned UIKit rail on top of either renderer, and map taps/drags to the scroll offset. Knob layout/position uses the Switch knife backlog.rs geometry as a guide, not PC-verified placement. Continuous variable-height TextKit groups retained.
+- Use back_cursor.cbg for rewind and original voice_icon.cbg for replay/stop links. Remove duplicated inline action text when art loads and the extra global stop link. Group actions and revision payloads unchanged; stop remains available on the playing group. Rewind confirmation remains the existing UIKit alert. Inline icon placement is a touch adaptation, not original fixed-slot layout.
+- PC unpacked EXE contains 17 verified resource-name strings (check_history_names.py); not proof of exact rendering calls or coordinates. Four localized quick-jump frame images decoded and tested but not integrated. The guide contains controller hints; not all controller input is implemented.
+
+Validation: fresh host layout, sprite, HistoryFrontend tests passed. Fresh real UI atlas test: 206 image decode checks / 1157 nonempty bounded crops (repeated assets included). Runtime sources byte-identical to Stage 11; re-ran the existing Stage 11 test executable successfully (not a new build). No Xcode/Objective-C++ compile, Metal, or iPhone testing.
+
+Visual evidence: searched Steam and PC screenshots, no verified PC backlog capture found. Static composites use decoded original assets and invented example sentences; text, row sizing, and icon placement are illustrative, not screenshots or an exact renderer output. Previous title/save/music/text/audio/voice/CG images carried forward unchanged for reference, not new comparisons with PC. Original PC fixed slots, selection panel, blur, exact coordinates, guide choice, CCIT font, quick-jump thumbnail and dialog remain to be verified/implemented. No commercial game data or executable included in source zip.

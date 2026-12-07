@@ -1,0 +1,12 @@
+PC menu resource table: ja OK
+PC menu resource table: zt OK
+PC menu resource table: zc OK
+PC menu resource table: en OK
+Traceback (most recent call last):
+  File "/tmp/s17/mahoyo-ios-v0.33-stage16/ios/reference/check_pc_menu.py", line 74, in <module>
+    check(sys.argv[1])
+    ~~~~~^^^^^^^^^^^^^
+  File "/tmp/s17/mahoyo-ios-v0.33-stage16/ios/reference/check_pc_menu.py", line 42, in check
+    assert read(addr,'<f') == (float(value),)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

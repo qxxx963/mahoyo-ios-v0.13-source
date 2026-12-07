@@ -101,4 +101,9 @@ void Reveal::tick(uint64_t now){if(now<last_)return;shown_=speed_==0?double(tota
 void Reveal::speed(int value,uint64_t now){if(value<0||value>100)throw std::out_of_range("Text speed must be 0..100 characters per second");tick(now);speed_=value;if(value==0)finish();}
 bool Reveal::finish(){bool was=active();shown_=double(total_);return was;}
 size_t Reveal::visible() const{return std::min(total_,size_t(std::floor(shown_+1e-9)));}
+unsigned Reveal::nextAlpha8() const {
+    if(!active())return 0;
+    const double fraction=std::clamp(shown_-double(visible()),0.,1.);
+    return static_cast<unsigned>(std::floor(fraction*255.));
+}
 } // namespace mahoyo::text

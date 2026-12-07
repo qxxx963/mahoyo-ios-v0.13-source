@@ -33,39 +33,49 @@ def check(path):
                 return out.decode('utf-16le')
             out.extend(pair)
         raise ValueError('Unterminated string')
-    for lang, addr in [('ja',0x2dfb38),('zt',0x2dfa58),('zc',0x2dfc88),('en',0x2e0008)]:
+    for lang, addr in [('ja',0x2dfb38),('zt',0x2dfc88),('zc',0x2e0008),('en',0x2dfa58)]:
         assert [string(a) for a in read(addr,'<3Q')] == ['menu_window.cbg',f'menu_btn_{lang}.cbg',f'midasi_system_{lang}.cbg']
         print('PC menu resource table:',lang,'OK')
     assert read(0x57e4d0,'<14i') == (0,0,0,110,0,220,0,440,0,550,0,828,0,660)
-    assert [string(a) for a in read(0x20e130,'<7Q')] == [f'SYSMES_MENU_{i:03d}' for i in (0,1,2,7,5,8,6)]
-    for addr, value in [(0x28578c,1496),(0x285708,884),(0x285764,1220),(0x285774,1360),(0x2853e0,32)]:
-        assert read(addr,'<f') == (float(value),)
-    assert [string(a) for a in read(0x2f4f80,'<2Q')] == ['bg_backlog.cbg','conf_frame.cbg']
-    print('PC menu seven source rows / message IDs, five anchor constants and settings background/frame: OK')
-    for addr in (0x2f4e80,0x2f4f80,0x2f5080,0x2f5180):
-        assert [string(a) for a in read(addr+0x98,'<3Q')] == ['conf_sbtn.cbg','conf_sbar.cbg','conf_sbar2.cbg']
-    for addr,name in [(0x228790,'voice_icon.cbg'),(0x228738,'back_win.cbg'),(0x228778,'back_cv.cbg'),(0x2287b0,'scroll_bar.cbg'),(0x280a18,'save_win.cbg'),(0x280998,'save_page_win.cbg'),(0x226dd8,'cg_page_win.cbg'),(0x2813c8,'mu_bar.cbg')]:
-        assert string(addr)==name
-    print('PC settings rail/knob resource tables (4 locales), save/voice/extra resource strings: OK')
-    # Check call-site immediate operands, not just a coincidental value search.
-    for addr, expected in [(0xd0c5e,bytes.fromhex('c74424282c010000')),
-        (0xd0c94,bytes.fromhex('c74424382c010000')),
-        (0xd0d09,bytes.fromhex('c744244003000000')),
-        (0xd0eb1,bytes.fromhex('418d7c2464')),
-        (0xd0ef8,bytes.fromhex('c74424287d000000')),
-        (0xd1094,bytes.fromhex('83c70f'))]:
-        off=offset(addr,len(expected));assert data[off:off+len(expected)]==expected, hex(addr)
-    for addr,value in [(0x285768,1296),(0x28578c,1496),(0x285774,1360),(0x285788,1460)]:
-        assert read(addr,'<f')==(float(value),)
-    print('PC menu entry call-site constants: 300ms, curve 3, 100ms/125ms/+15ms and two anchor differences verified')
-    for addr, expected in [(0xd0ef0,'c744243002000000'),
-        (0xd0f05,'41b900000100'),(0xd0a06,'f30f103d7e4d1b00'),
-        (0xd101d,'f30f11442430'),(0xd1023,'f30f117c2428'),
-        (0xd1029,'f30f11442420'),(0xd102f,'0f28df'),
-        (0xd11e5,'f3440f114c2430'),(0xd11ec,'f30f117c2428'),
-        (0xd11f2,'f3440f114c2420'),(0xd11f9,'0f28df')]:
-        b=bytes.fromhex(expected);off=offset(addr,len(b));assert data[off:off+len(b)]==b,hex(addr)
-    print('PC ordinary button and Back position tracks have equal X/Y endpoints; button fade curve 2 operand verified')
+    assert [string(a) for a in read(0x20e140,'<7Q')] == [f'SYSMES_MENU_{i:03d}' for i in (0,1,2,7,5,8,6)]
+    print('PC menu seven source rows / message IDs: OK')
+    # Check actual RIP-relative operands of this unpacked executable, not
+    # addresses from a different build or a coincidental float search.
+    def instruction(rva, expected):
+        pattern=bytes.fromhex(expected)
+        assert data[offset(rva,len(pattern)):offset(rva,len(pattern))+len(pattern)]==pattern, hex(rva)
+    def referenced_float(rva, prefix, target, value):
+        op=bytes.fromhex(prefix);instruction(rva,prefix)
+        n=len(op)+4
+        displacement,=read(rva+len(op),'<i')
+        assert rva+n+displacement==target,hex(rva)
+        assert read(target,'<f')==(float(value),),hex(target)
+    for args in [(0xcf80f,'f3440f1015',0x285734,1220),
+                 (0xcf8fc,'f3440f101d',0x2853b0,32),
+                 (0xcf909,'f30f100d',0x285744,1360),
+                 (0xcfd9f,'f3440f100d',0x2856d8,884),
+                 (0xd0986,'f30f103d',0x28575c,1496),
+                 (0xd0ca0,'f30f1005',0x285758,1460),
+                 (0xd0cb5,'f30f101d',0x285744,1360),
+                 (0xd0d28,'f30f1005',0x285754,1453),
+                 (0xd0d3d,'f30f101d',0x285740,1353)]:
+        referenced_float(*args)
+    print('9 RIP-relative anchor/track operand checks: OK')
+    for addr,expected in [(0xd0a5e,'0590000000'),(0xd0abf,'b86e000000'),
+        (0xd09cb,'c744242837000000'),(0xd09d3,'c7442420d7000000'),
+        (0xd0b30,'c744242837000000'),(0xd0b38,'c7442420d7000000'),
+        (0xd0b40,'41b994000000'),(0xd0c58,'c74424282c010000'),
+        (0xd0c89,'c744244003000000'),(0xd0c91,'c74424382c010000'),
+        (0xd0e31,'418d7c2464'),(0xd0e70,'c744243002000000'),
+        (0xd0e78,'c74424287d000000'),(0xd0f95,'c74424387d000000'),
+        (0xd0f9d,'f30f11442430'),(0xd0fa3,'f30f117c2428'),
+        (0xd0fa9,'f30f11442420'),(0xd0faf,'0f28df'),
+        (0xd1010,'4183c76e'),(0xd1014,'83c70f'),
+        (0xd115d,'c74424382c010000'),(0xd1165,'f3440f114c2430'),
+        (0xd116c,'f30f117c2428'),(0xd1172,'f3440f114c2420'),(0xd1179,'0f28df')]:
+        instruction(addr,expected)
+    print('25 instruction checks: row spacing/origin, Back height, timing, stationary button tracks: OK')
+    print('Scope: menu only; native conditional rows, title track direction, dimming and exit are not certified by these checks.')
 
 
 if __name__ == '__main__':

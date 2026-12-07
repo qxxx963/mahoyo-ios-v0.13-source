@@ -131,6 +131,7 @@ jobs:
           ditto "$app" Payload/MahoyoIOS.app
           cp LICENSE Payload/MahoyoIOS.app/UPSTREAM-LICENSE.txt
           cp THIRD_PARTY_NOTICES.md Payload/MahoyoIOS.app/UPSTREAM-THIRD-PARTY-NOTICES.md
+          cp licenses/knife-MPL-2.0.txt Payload/MahoyoIOS.app/knife-MPL-2.0.txt
           /usr/bin/zip -qry MahoyoIOS-preview-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         if: always()

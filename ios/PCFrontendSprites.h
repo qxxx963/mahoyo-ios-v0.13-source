@@ -37,9 +37,12 @@ inline bool frontendSceneMatches(std::string_view submitted,std::string_view cur
 // A choice/tea draw list must match the current runtime revision, not just the scene name.
 inline bool frontendContextMatches(std::string_view submitted,std::string_view current){return !submitted.empty()&&submitted==current;}
 inline double frontendOpacity(double value){return std::isfinite(value)?std::clamp(value,0.,1.):0.;}
-inline CanvasRect galleryThumbRect(CanvasRect card){return {card.x+12,card.y+13.5,336,189};}
+inline CanvasRect galleryThumbRect(CanvasRect card){return {card.x+(card.w-336)/2,card.y+(card.h-189)/2,336,189};}
 inline std::array<CanvasRect,4> frontendOutline(CanvasRect r,double t){t=std::clamp(t,0.,std::min(r.w,r.h)/2);return {{{r.x,r.y,r.w,t},{r.x,r.y+r.h-t,r.w,t},{r.x,r.y+t,t,r.h-2*t},{r.x+r.w-t,r.y+t,t,r.h-2*t}}};}
 struct FrontendSlider {CanvasRect track,knob,fill,fillSample;double t;};
-inline FrontendSlider frontendSlider(CanvasRect b,double value,double low,double high){double t=sliderProgress(value,low,high),lo=b.x+8,y=b.y+64,w=std::clamp(b.w-188,0.,896.);CanvasRect track{lo,y-17,w,34},fill=track;fill.w*=t;auto sample=configRailCrop(true);sample.w*=t;return {track,{lo+w*t-32,y-32,64,64},fill,sample,t};}
-inline double frontendSliderValue(CanvasRect b,double x,double low,double high){if(!std::isfinite(x)||!std::isfinite(low)||!std::isfinite(high)||high<=low||b.w<=188)return low;return low+std::clamp((x-b.x-8)/std::min(b.w-188,896.),0.,1.)*(high-low);}
+inline FrontendSlider frontendSlider(CanvasRect b,double value,double low,double high){double t=sliderProgress(value,low,high),lo=b.x+(b.w<500?20:8),y=b.y+64,w=std::clamp(b.w-(b.w<500?40:188),0.,896.);double k=b.w<500?40:64;CanvasRect track{lo,y-17,w,34},fill=track;fill.w*=t;auto sample=configRailCrop(true);sample.w*=t;return {track,{lo+w*t-k/2,y-k/2,k,k},fill,sample,t};}
+// Switch conf.rs: 896px native bar, knob travel 278*3 with 31px end margin.
+inline FrontendSlider configTextSlider(CanvasRect b,double value,double low,double high){auto f=frontendSlider(b,value,low,high);f.knob.x=f.track.x+31+834*f.t-32;return f;}
+inline double configTextSliderValue(CanvasRect b,double x,double low,double high){if(!std::isfinite(x)||!std::isfinite(low)||!std::isfinite(high)||high<=low)return low;return low+std::clamp((x-b.x-39)/834.,0.,1.)*(high-low);}
+inline double frontendSliderValue(CanvasRect b,double x,double low,double high){if(!std::isfinite(x)||!std::isfinite(low)||!std::isfinite(high)||high<=low||b.w<=40)return low;return low+std::clamp((x-b.x-(b.w<500?20:8))/std::min(b.w-(b.w<500?40:188),896.),0.,1.)*(high-low);}
 }

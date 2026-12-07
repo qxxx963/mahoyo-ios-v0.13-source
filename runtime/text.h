@@ -41,5 +41,7 @@ public:
     int speed() const {return speed_;}
     bool active() const {return shown_<double(total_);}
     size_t visible() const;
+    // Opacity of the next scalar, independent of the completed-glyph count.
+    unsigned nextAlpha8() const;
 };
 } // namespace mahoyo::text

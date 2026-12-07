@@ -10,7 +10,7 @@ int main(){
  m.enter(false);assert(m.phase==MenuPhase::Entering&&!m.acceptsInput());
  auto initial=pcSystemFrame(m,in,560,104);for(auto s:initial.sprites)assert(s.alpha==0);
  in.begin(1300,100,m.acceptsInput());assert(in.tracking==-1);
- m.advance(150);auto half=pcSystemFrame(m,in,560,104);assert(half.sprites[0].alpha==.21&&half.sprites[2].dst.x==1335);
+ m.advance(150);auto half=pcSystemFrame(m,in,560,104);assert(half.sprites[0].alpha==.21&&half.sprites[2].dst.x==1385);
  assert(half.sprites[3].alpha>.159&&half.sprites[3].alpha<.161);assert(half.sprites[3].dst.x==pcMenuRect(pcMenuButtons[0]).x);assert(half.sprites[7].alpha==0);
  m.advance(100);assert(m.ms==150);m.advance(NAN);assert(m.ms==150);m.advance(300);assert(m.acceptsInput());
  for(int i=0;i<6;i++){

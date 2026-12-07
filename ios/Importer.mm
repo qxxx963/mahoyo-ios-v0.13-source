@@ -1,6 +1,7 @@
 #import "Importer.h"
 #import "RawInstaller.h"
 #include "PackedAssets.h"
+#include "ChengkongText.h"
 #include <exception>
 static BOOL Fail(NSError **error, NSString *message) {
     if(error)*error=[NSError errorWithDomain:@"MahoyoImport" code:1 userInfo:@{NSLocalizedDescriptionKey:message}]; return NO;
@@ -96,11 +97,37 @@ static BOOL MaterializeMovies(NSURL *root,WOHImportProgress progress,NSError **e
     }catch(const std::exception& e){return Fail(error,[NSString stringWithUTF8String:e.what()]?:@"提取视频失败");}
     return YES;
 }
+// A text-only opt-in, deliberately separate from archive/font installation.
+static NSURL *ChineseTable(NSURL *root){return [root URLByAppendingPathComponent:@"text/script_text_zc.ctd"];}
+static NSURL *ChineseBackup(NSURL *root){return [root URLByAppendingPathComponent:@"text/script_text_zc.official.bak"];}
+static NSData *ReadChinese(NSURL *url,NSError **error){NSNumber *size=nil;if(!Regular(url,&size,error))return nil;if(!size||!size.unsignedLongLongValue||size.unsignedLongLongValue>woh_ios::chengkong::maxBytes){Fail(error,@"中文文本文件大小无效");return nil;}NSData *data=[NSData dataWithContentsOfURL:url options:0 error:error];if(data.length!=size.unsignedLongLongValue){Fail(error,@"中文文本读取不完整");return nil;}return data;}
+static BOOL ValidateChinese(NSData *original,NSData *translated,NSError **error){if(!original||!translated)return NO;try{woh_ios::chengkong::verify({static_cast<const char*>(original.bytes),original.length},{static_cast<const char*>(translated.bytes),translated.length});return YES;}catch(const std::exception& e){return Fail(error,[NSString stringWithFormat:@"汉化文本验证失败：%s",e.what()]);}}
+static BOOL InstallChinese(NSURL *root,NSURL *source,NSError **error){
+ if(![source.lastPathComponent isEqual:@"woh_chs_fixed.txt"])return Fail(error,@"请选择澄空项目中未重编码的 woh_chs_fixed.txt，不要选择 remapped.txt 或 EXE/DLL。");
+ if(!Directory([root URLByAppendingPathComponent:@"text"],error))return NO;
+ NSURL *target=ChineseTable(root),*backup=ChineseBackup(root);BOOL exists=[NSFileManager.defaultManager fileExistsAtPath:backup.path];
+ NSData *current=ReadChinese(target,error);if(!current)return NO;NSData *original=exists?ReadChinese(backup,error):current;if(!original)return NO;
+ BOOL scoped=[source startAccessingSecurityScopedResource];NSData *translated=nil;@try{translated=ReadChinese(source,error);}@finally{if(scoped)[source stopAccessingSecurityScopedResource];}
+ if(!ValidateChinese(original,translated,error))return NO;
+ if(!exists&&![original writeToURL:backup options:NSDataWritingAtomic error:error])return NO;
+ return [translated writeToURL:target options:NSDataWritingAtomic error:error];
+}
 @implementation Importer
 + (NSURL *)destination {
     NSURL *base=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
     return [base URLByAppendingPathComponent:@"PreparedGame" isDirectory:YES];
 }
++ (BOOL)chineseTranslationActiveOrUnknown:(NSURL *)root {
+ // A missing backup is normal on an unmodified installation. A present
+ // backup that differs from the active CTD, or cannot be checked, blocks
+ // experimental bitmap drawing. No marker is modified by this query.
+ NSURL *backup=ChineseBackup(root);if(![NSFileManager.defaultManager fileExistsAtPath:backup.path])return NO;
+ NSData *before=ReadChinese(backup,NULL),*current=ReadChinese(ChineseTable(root),NULL);
+ return !before||!current||![before isEqualToData:current];
+}
++ (BOOL)hasChineseBackup {return [NSFileManager.defaultManager fileExistsAtPath:ChineseBackup(self.destination).path];}
++ (BOOL)installChengkong:(NSURL *)source error:(NSError **)error {return InstallChinese(self.destination,source,error);}
++ (BOOL)restoreOfficialChinese:(NSError **)error {NSURL *root=self.destination;if(!Directory([root URLByAppendingPathComponent:@"text"],error))return NO;NSData *original=ReadChinese(ChineseBackup(root),error);if(!original)return NO;if(!Regular(ChineseTable(root),NULL,error)||!ValidateChinese(original,original,error))return NO;return [original writeToURL:ChineseTable(root) options:NSDataWritingAtomic error:error];}
 + (BOOL)validate:(NSURL *)root language:(NSString *)language error:(NSError **)error {
     NSDictionary *expected=Expected(error);if(!expected)return NO;
     NSArray *names=ValidateMetadata(root,language,expected,error);if(!names)return NO;
@@ -176,6 +203,9 @@ static BOOL MaterializeMovies(NSURL *root,WOHImportProgress progress,NSError **e
             NSDictionary *copiedAttrs=[fm attributesOfItemAtPath:copy.path error:nil];done+=[copiedAttrs[NSFileSize] unsignedLongLongValue];
           }
           if(native&&!WOHPrepareRaw(exe,staging,names,progress,&localError))return;
+          NSURL *translation=[readURL URLByAppendingPathComponent:@"woh_chs_fixed.txt"];
+          if([fm fileExistsAtPath:translation.path]){if(progress)progress(@"正在验证并安装澄空汉化文本…",0.94);if(!InstallChinese(staging,translation,&localError))return;}
+
           if(!MaterializeMovies(staging,progress,&localError))return;
           if(raw){
             NSURL *manifestURL=[staging URLByAppendingPathComponent:@"ios-prepared.json"];

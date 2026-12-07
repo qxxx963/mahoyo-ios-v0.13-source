@@ -92,6 +92,15 @@ int main(int argc,char** argv){
         reveal.reset("abc",300);reveal.speed(0,300);check(!reveal.active()&&reveal.visible()==3,"instant display");
         reveal.reset("次",400,true);check(!reveal.active(),"restored page is complete");
         reveal.speed(100,400);reveal.reset("abcdef",500);reveal.tick(510);reveal.tick(505);check(reveal.visible()==1,"backward clock never reveals negative characters");
+        Reveal fractional;fractional.speed(10,0);fractional.reset("甲😀<乙丙|音声>",0);
+        check(fractional.nextAlpha8()==0,"no glyph fade before elapsed time");
+        fractional.tick(50);check(fractional.visible()==0&&fractional.nextAlpha8()==127,"half-faded first glyph");
+        fractional.tick(100);check(fractional.visible()==1&&fractional.nextAlpha8()==0,"full first glyph, no residual fade");
+        fractional.tick(125);check(fractional.visible()==1&&fractional.nextAlpha8()==63,"supplementary scalar fades once");
+        fractional.tick(120);check(fractional.nextAlpha8()==63,"backward clock preserves phase");
+        fractional.append("甲😀<乙丙|音声>丁",125);check(fractional.visible()==1&&fractional.nextAlpha8()==63,"append preserves fade phase");
+        fractional.finish();check(fractional.visible()==5&&fractional.nextAlpha8()==0,"manual finish removes partial glyph");
+        fractional.speed(0,130);fractional.reset("甲乙",130);check(fractional.visible()==2&&fractional.nextAlpha8()==0,"instant mode bypasses fade");
         if(argc==3){
             std::ifstream ctd(argv[2],std::ios::binary);check(bool(ctd),"private CTD input opens");
             std::vector<std::string> rows;std::string row;while(std::getline(ctd,row)){if(!row.empty()&&row.back()=='\r')row.pop_back();rows.push_back(row);}

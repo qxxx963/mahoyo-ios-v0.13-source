@@ -5,7 +5,7 @@ using namespace woh_ios;
 int main(){
  assert(pcMenuEntryMs==300&&pcButtonDelayMs==100&&pcButtonStepMs==15&&pcButtonDurationMs==125);
  assert(pcMenuPanel(-10).alpha==0&&pcMenuPanel(150).alpha==.5&&pcMenuPanel(300).alpha==1);
- assert(pcMenuTitle(0).offsetX==-100&&pcMenuTitle(150).offsetX==-25&&pcMenuTitle(300).offsetX==0);
+ assert(pcMenuTitle(0).offsetX==100&&pcMenuTitle(150).offsetX==25&&pcMenuTitle(300).offsetX==0);
  for(int i=0;i<5;i++){
   double delay=100+15*i;
   auto a=pcMenuButtonMotion(delay,i),b=pcMenuButtonMotion(delay+62.5,i),c=pcMenuButtonMotion(delay+125,i);

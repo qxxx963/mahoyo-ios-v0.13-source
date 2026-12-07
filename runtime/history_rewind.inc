@@ -122,7 +122,7 @@
                     }
                     next->machine->restoreShared(vars,flags);next->sharedState=sharedState;next->sharedState.variables=vars;next->sharedState.flags=flags;next->sharedLoaded=true;next->sharedWritePending=false;
                     next->seenImages=seenImages;next->trophies=trophies;next->trophiesDirty=trophiesDirty;next->pendingFrontendFlags=pendingFrontendFlags;
-                    next->activeSlot=activeSlot;next->autoDelay=autoDelay;next->reveal.speed(reveal.speed(),next->tick);next->reveal.finish();next->hidden=false;next->paused=paused;
+                    next->activeSlot=activeSlot;next->autoDelay=autoDelay;next->reveal.speed(reveal.speed(),next->tick);next->reveal.finish();next->readFade.clear();next->hidden=false;next->paused=paused;
                     next->audioId=std::max(audioId,next->audioId);for(auto& a:next->audio)a.id=++next->audioId;
                     next->version=version+1;next->transitionId=std::max(transitionId,next->transitionId)+1;next->transition.active=false;
                     next->resetHistorySession();next->historyChanged();next->notice.clear();return next;

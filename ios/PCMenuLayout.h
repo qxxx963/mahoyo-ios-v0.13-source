@@ -3,10 +3,10 @@
 #include <array>
 #include <string_view>
 namespace woh_ios {
-// Recovered from Steam 1.1 PC menu initialization (RVA 0xd0175..0xd0c3f).
-// Source rows from 0x57e4d0, message IDs from 0x20e130. Coordinates use
+// Recovered from Steam 1.1 PC menu initialization (RVA 0xcf80f..0xd1179 (supplied unpacked EXE)).
+// Source rows from 0x57e4d0, message IDs from 0x20e140. Coordinates use
 // PC sprite draw anchors (1496,144+110*i) and the (215,55) sprite origin.
-// The bookmark row is wired to an independent portable checkpoint, not the recovered PC save format.
+// The bookmark row is a port extension using original art; it is wired to an independent portable checkpoint, not the recovered PC save format.
 // Archive/Exit are intentionally not exposed: the iOS runtime
 // does not implement the former and applications should not terminate themselves.
 struct PCMenuButton {std::string_view key; int message,sourceY,height,centerY;};

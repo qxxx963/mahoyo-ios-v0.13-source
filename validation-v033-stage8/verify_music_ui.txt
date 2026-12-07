@@ -1,0 +1,15 @@
+PASS 0x10ca42 control atlas pitch 137
+PASS 0x10ca49 active source Y=58
+PASS 0x10ca52 third source Y=114
+PASS 0x10ca5e normal source Y=2
+PASS 0x10caa2 source size 137x60
+PASS 0x10caca control X table reference
+PASS 0x10cb2f control Y=964
+PASS 0x10c847 page X=1452+81*oneBasedPage
+PASS 0x10c885 page Y=52
+PASS 0x10feb0 page argument is one based
+PASS 0x10fec8 3 pages
+PASS 0x10fe92 left arrow (1446,38)
+PASS 0x10ff5e right arrow (1784,38)
+PASS 0x2821e8 control X table = 118,255,393,531,670
+14/14 checks passed. Anchor arguments only; source-to-destination alignment not verified by execution.

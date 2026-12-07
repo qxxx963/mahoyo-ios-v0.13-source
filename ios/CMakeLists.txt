@@ -16,7 +16,7 @@ configure_file("${woh_capstone_SOURCE_DIR}/LICENSE.TXT" "${CMAKE_CURRENT_BINARY_
 configure_file("${woh_capstone_SOURCE_DIR}/LICENSE_LLVM.TXT" "${CMAKE_CURRENT_BINARY_DIR}/capstone-LLVM-LICENSE.txt" COPYONLY)
 configure_file("${WOH_OGG_LICENSE}" "${CMAKE_CURRENT_BINARY_DIR}/libogg-LICENSE.txt" COPYONLY)
 configure_file("${WOH_VORBIS_LICENSE}" "${CMAKE_CURRENT_BINARY_DIR}/libvorbis-LICENSE.txt" COPYONLY)
-set(codec_licenses "${CMAKE_CURRENT_BINARY_DIR}/capstone-LICENSE.txt" "${CMAKE_CURRENT_BINARY_DIR}/capstone-LLVM-LICENSE.txt" "${CMAKE_CURRENT_BINARY_DIR}/libogg-LICENSE.txt" "${CMAKE_CURRENT_BINARY_DIR}/libvorbis-LICENSE.txt")
+set(codec_licenses "${WOH_UPSTREAM}/licenses/knife-MPL-2.0.txt" "${CMAKE_CURRENT_BINARY_DIR}/capstone-LICENSE.txt" "${CMAKE_CURRENT_BINARY_DIR}/capstone-LLVM-LICENSE.txt" "${CMAKE_CURRENT_BINARY_DIR}/libogg-LICENSE.txt" "${CMAKE_CURRENT_BINARY_DIR}/libvorbis-LICENSE.txt")
 set_source_files_properties(${codec_licenses} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 # Compile the Metal library at build time; no runtime shader source compiler.
 if(CMAKE_OSX_SYSROOT MATCHES "[Ss]imulator")

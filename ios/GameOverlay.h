@@ -5,8 +5,10 @@ typedef void (^WOHOriginalArtLoader)(NSString *name, void (^completion)(UIImage 
 @interface WOHGameOverlay : UIView
 @property(nonatomic,weak) SceneView *metalScene;
 @property(nonatomic,copy) NSString *heading;
+@property(nonatomic,copy) NSString *textLanguage;
 // Finite display-link driven presentation; callers need not wait to reopen.
 - (void)playEntrance;
+- (BOOL)acceptsMenuTouches;
 - (void)playExitWithCompletion:(void (^)(void))completion;
 @property(nonatomic,strong) UIImage *originalTitle;
 // For tea only: global and per-item opacity come from the runtime modal model.
@@ -16,6 +18,8 @@ typedef void (^WOHOriginalArtLoader)(NSString *name, void (^completion)(UIImage 
 @property(nonatomic,copy) void (^onHistoryGPU)(BOOL composited);
 // Original assets are decoded from the installed HFA, never bundled.
 - (void)configureOriginalArt:(NSString *)style loader:(WOHOriginalArtLoader)loader;
+@property(nonatomic,readonly,copy) NSString *originalArtStyle;
+- (void)reloadOriginalArtWithLoader:(WOHOriginalArtLoader)loader;
 @property(nonatomic,copy) NSString *subtitle;
 @property(nonatomic,copy) NSArray<NSDictionary *> *items;
 @property(nonatomic,copy) void (^onSelect)(NSString *key);

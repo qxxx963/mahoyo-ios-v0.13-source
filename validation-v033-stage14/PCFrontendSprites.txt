@@ -1,0 +1,3 @@
+PASS: tea atlas crop bounds, native modal and choice scene gates, revision isolation and opacity
+PASS: scene/style gate, 401 gallery positions, 56 playable track positions, page crops, highlights and music controls
+PASS: 1001 slider positions and inverse mapping, subpixel filled rail, UV cell isolation, 120 save slots, aspect fit and invalid sprite rejection

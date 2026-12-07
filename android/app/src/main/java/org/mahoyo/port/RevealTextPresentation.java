@@ -14,7 +14,7 @@ final class RevealTextPresentation {
             if(a==null||b==null||a.length()==0||a.length()!=b.length())return false;
             for(int i=0;i<a.length();i++){
                 JSONObject x=new JSONObject(a.getJSONObject(i).toString()),y=new JSONObject(b.getJSONObject(i).toString());
-                x.remove("visibleCharacters");x.remove("cursor");y.remove("visibleCharacters");y.remove("cursor");
+                x.remove("visibleCharacters");x.remove("nextGlyphAlpha8");x.remove("readFades");x.remove("cursor");y.remove("visibleCharacters");y.remove("nextGlyphAlpha8");y.remove("readFades");y.remove("cursor");
                 if(!x.toString().equals(y.toString()))return false;
             }
             return true;

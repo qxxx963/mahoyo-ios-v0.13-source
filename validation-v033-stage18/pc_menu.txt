@@ -1,0 +1,8 @@
+PC menu resource table: ja OK
+PC menu resource table: zt OK
+PC menu resource table: zc OK
+PC menu resource table: en OK
+PC menu seven source rows / message IDs: OK
+9 RIP-relative anchor/track operand checks: OK
+25 instruction checks: row spacing/origin, Back height, timing, stationary button tracks: OK
+Scope: menu only; native conditional rows, title track direction, dimming and exit are not certified by these checks.
