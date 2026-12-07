@@ -35,6 +35,8 @@ float windowMask(float2 pixel,constant Params &p,texture2d<float> atlas){float a
 fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buffer(0)]],texture2d<float> image [[texture(0)]],texture2d<float> dest [[texture(1)]],texture2d<float> palette [[texture(2)]],texture2d<float> atlas [[texture(3)]]){
  constexpr sampler linearSampler(coord::normalized,address::clamp_to_edge,filter::linear);
  constexpr sampler nearestSampler(coord::normalized,address::clamp_to_edge,filter::nearest);
+ // CoreText bitmap is already premultiplied. Do not unpremultiply or quantize glyph edges.
+ if(p.kind==14)return image.sample(linearSampler,in.uv)*p.opacity;
  if(p.kind==10||p.kind==13){
    float4 d=image.read(uint2(in.position.xy));
    if(p.kind==10)return float4(d.rgb,min(d.a,windowMask(in.position.xy,p,atlas)));

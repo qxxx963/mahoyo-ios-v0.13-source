@@ -6,3 +6,6 @@
 @end
 // History uses the same parser; annotations are displayed in parentheses in TextKit.
 NSAttributedString *WOHHistoryText(NSString *text, NSString *language, BOOL initialItalic);
+// Imported fonts are copied into Application Support, separate from game data.
+BOOL WOHImportFont(NSURL *url, NSString *language, NSError **error);
+void WOHRestoreFonts(void);

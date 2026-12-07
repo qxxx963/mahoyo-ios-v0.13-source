@@ -1,0 +1,23 @@
+PC menu resource table: ja OK
+PC menu resource table: zt OK
+PC menu resource table: zc OK
+PC menu resource table: en OK
+PC menu seven source rows / message IDs, five anchor constants and settings background/frame: OK
+PC system menu: 5 verified source rows, normal/disabled bounds, draw anchors and touch mapping passed
+Centered canvas, aspect fit and touch mapping passed
+PC WIK: 14 actual geometry rows, draw order, edge clipping, touch mapping and invalid layouts passed
+Dialogue ornament reconstruction passed
+12 Java parser cases, 78 tokens, 540 ruby reveal samples matched
+Native text parser, UTF-16 reveal, Ruby placement, wrap and scroll checks passed
+settings math and bounded prefetch passed
+Extra resource, 28 atlas crops and command boundary tests passed
+..Preparing local media 0/2
+.Preparing local media 0/1
+Preparing local media 0/1
+...Copying data00000.hfa
+.
+----------------------------------------------------------------------
+Ran 7 tests in 0.005s
+
+OK
+Info.plist / workflow YAML: OK

@@ -78,3 +78,6 @@ This is an unofficial project, not affiliated with the game’s publisher or Val
 ## License
 
 Original project source code is [MIT licensed](LICENSE). [Third-party components](THIRD_PARTY_NOTICES.md) retain their own licenses. Game content, translations and the demonstration screenshot are not covered by the project license.
+
+### iOS v0.19 (real HFA UI atlases)
+See [iOS upgrade notes](IOS-START-HERE.md). The latest version validates UI atlas dimensions and crops against user-provided local assets, with no game assets bundled. This is not yet a pixel-identical PC UI or an iOS-tested release.

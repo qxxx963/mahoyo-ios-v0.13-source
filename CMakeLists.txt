@@ -1,7 +1,12 @@
 cmake_minimum_required(VERSION 3.22)
 project(MahoyoSteamAndroidPort LANGUAGES CXX)
 include(CTest)
+# Host test targets are registered exclusively in this root file (except VM).
+# runtime/CMakeLists.txt is also consumed by the iOS app and must stay library-only.
 add_subdirectory(runtime)
+if(BUILD_TESTING AND (TARGET mahoyo_runtime_api_tests OR TARGET mahoyo_ios_packed_tests))
+    message(FATAL_ERROR "Mixed source tree: runtime/CMakeLists.txt already registered host tests. Replace the root and runtime CMakeLists.txt from the same release; do not copy the root file into runtime/.")
+endif()
 if(BUILD_TESTING)
     file(GLOB RUNTIME_TESTS CONFIGURE_DEPENDS tests/*_tests.cpp)
     foreach(source IN LISTS RUNTIME_TESTS)

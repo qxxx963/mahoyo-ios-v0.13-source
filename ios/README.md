@@ -152,3 +152,22 @@ ctest --test-dir build/codec --output-on-failure
 
 ## v0.14.4
 移除 EXE、HFA 和脚本内容的强制 SHA-256 匹配及固定 HFA 文件大小限制。改用 PE 头/节区边界、引擎元数据结构、HFA 索引与成员范围、CHS 签名、图片/音频描述符及生成表记录检查。保留 HFA 文件名清单和资源数量约束。不同发行版的内部地址或脚本格式若发生变化，仍可能无法导入；失败应由结构解析明确报告，而不是由哈希阻止。已在合成 HFA 与用户提供的 WoH.steam.exe 上运行可移植测试；完整 iOS 安装尚未验证。
+
+## v0.15.0 UI 与画布更新
+
+正常游戏和标题不显示开发工具栏。两指轻点呼出系统菜单；游戏内系统/存读档/设置面板使用 1920×1080 自绘游戏空间。原版标题继续使用原始 HFA 美术；历史文字交互仍由 TextKit 实现。全屏视图及触摸共用居中计算。支持导入用户自己的 TTF/OTF/TTC 并按游戏语言持久化；文字改用独立描边与填充，Metal 直接采样预乘文字图层，并尝试读取原版 txtwindow00.mzp 上下边饰。未对原始目录导入及存档结构作修改。见根目录 IOS-START-HERE.md 与 ios/v0.15-validation.txt。系统菜单尚非原版像素级复刻，未经 Xcode/真机验证。
+
+### v0.17 — PC system menu assets
+The in-play menu now loads original localized PC sprites and uses recovered source rows and right-panel anchor constants. Two-finger tap opens the PC-style menu; two-finger hold opens launcher tools. Save/config/history load original backgrounds where available, retaining provisional controls. No HFA/EXE is distributed. See IOS-START-HERE.md and v0.17-validation.txt. Actual iOS rendering/build not verified.
+
+### v0.18 — Original art candidates and save previews
+Settings, save/load and history try more original HFA art with conservative size/shape fallbacks; these checks do not establish exact atlas slicing. The existing twelve `.whs` slots have two six-slot pages, timestamps, and optional 320x180 JPEG sidecars generated from the composed Metal frame after a successful save. Music title artwork gets its own full row. Menu fades are port-specific. No save schema or bundle identifier change. Exact PC layouts/animations and iOS compilation remain unverified. See IOS-START-HERE.md and v0.18-validation.txt.
+
+### v0.19 — Atlas slices verified against the actual HFA
+The port now uses the confirmed menu highlight, slider states, three implemented config tabs, original save strip/title/page graphics (4 pages × 3 existing slots), per-history-group original frame, two voice icon states, original Extra menu artwork, and 21-page CG grid indexed by the native ID space. Music controls use original slices. Screen coordinates except recovered anchors remain port choices; history, music and archive are not complete PC UI replicas. Host verification: 65 actual decoded HFA images, 418 nonempty in-bounds crops in four locales, 9 rebuilt portable tests and 7 Python tests. See `IOS-START-HERE.md` and `v0.19-validation.txt`. Optional `RealUIAtlasTests.cpp` requires a local HFA directory, not included. Xcode/iOS and actual UI behavior are unverified. No original art, EXE, fonts or HFA distributed.
+
+### v0.20 — PC menu timing and atlas states
+Static verification against the supplied PC EXE confirms entry call-site values (300 ms, easing ID 3, 100 ms delay, 125 ms button duration, +15 ms stagger) and two anchor differences. Implemented as separate presentation tracks; exact track mapping, opacity, reverse/exit and 180 ms page transition remain port approximations. Four sprite states decoded and cached, missing bookmark is displayed disabled, title row corrected. Input locked during finite animations, with Reduce Motion respected. Existing save format and installed assets unchanged. 10 rebuilt C++ tests, 7 Python tests, 65 actual decoded HFA images / 454 nonempty crops passed on Linux; no iOS build or device validation. See `v0.20-validation.txt`.
+
+### v0.21 — unified frontend and independent bookmark
+Five verified configuration tabs, instant text and optional history swipe. Independent atomic bookmark checkpoint (`savedata/bookmark.whs`), not the original PC bookmark format; normal slots remain 1–12. Custom-drawn music, archive, teatime, text choice and history surfaces replace temporary native tables and buttons. TextKit remains for history glyph layout and UIScrollView for scrolling. Placement, remaining PC settings and menu animations are not pixel-exact. Host Runtime/10 frontend tests, 7 Python tests and 70 actual HFA images/496 crops passed. Xcode/device untested. See v0.21-validation.txt.

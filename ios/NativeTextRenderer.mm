@@ -8,9 +8,29 @@ static NSString *NS(View s){if(s.empty())return @"";return [[NSString alloc] ini
 static double Number(NSDictionary *d,NSString *key,double def){id v=d[key];if(![v isKindOfClass:NSNumber.class])return def;double n=[v doubleValue];return std::isfinite(n)?n:def;}
 static UIColor *Ink(uint32_t rgb,CGFloat a=1){return [UIColor colorWithRed:((rgb>>16)&255)/255. green:((rgb>>8)&255)/255. blue:(rgb&255)/255. alpha:std::clamp(a,0.,1.)];}
 static UIColor *ItemColor(id v){if([v isKindOfClass:NSNumber.class])return Ink([v unsignedIntValue]);if([v isKindOfClass:NSString.class]&&[v length]==7&&[v hasPrefix:@"#"]){unsigned n=0;NSScanner *sc=[NSScanner scannerWithString:[v substringFromIndex:1]];if([sc scanHexInt:&n]&&sc.isAtEnd)return Ink(n);}return UIColor.whiteColor;}
+static NSMutableDictionary<NSString *,NSString *> *CustomFaces;
+static NSURL *FontRoot(){NSURL *base=[NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;return [base URLByAppendingPathComponent:@"MahoyoFonts" isDirectory:YES];}
+static NSString *FontError= @"MahoyoFont";
+static BOOL FontFail(NSError **error,NSString *message){if(error)*error=[NSError errorWithDomain:FontError code:1 userInfo:@{NSLocalizedDescriptionKey:message}];return NO;}
+static BOOL ValidLanguage(NSString *lang){return [@[@"zh-Hans",@"zh-Hant",@"ja",@"en"] containsObject:lang];}
+static NSString *RegisterFont(NSURL *url){
+ CFArrayRef raw=CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url);if(!raw)return nil;NSArray *descs=CFBridgingRelease(raw);if(!descs.count)return nil;
+ CTFontDescriptorRef d=(__bridge CTFontDescriptorRef)descs.firstObject;NSString *name=CFBridgingRelease(CTFontDescriptorCopyAttribute(d,kCTFontNameAttribute));if(!name.length)return nil;
+ CFErrorRef issue=NULL;BOOL ok=CTFontManagerRegisterFontsForURL((__bridge CFURLRef)url,kCTFontManagerScopeProcess,&issue);if(issue)CFRelease(issue);
+ if(!ok){UIFont *f=[UIFont fontWithName:name size:16];if(!f)return nil;}
+ return name;
+}
+void WOHRestoreFonts(void){if(!CustomFaces)CustomFaces=[NSMutableDictionary new];NSDictionary *saved=[NSUserDefaults.standardUserDefaults dictionaryForKey:@"woh.customFonts"];for(NSString *lang in saved){NSString *file=saved[lang];if(!ValidLanguage(lang)||![file isKindOfClass:NSString.class]||![file.lastPathComponent isEqual:file])continue;NSString *name=RegisterFont([FontRoot() URLByAppendingPathComponent:file]);if(name.length)CustomFaces[lang]=name;}}
+BOOL WOHImportFont(NSURL *url,NSString *language,NSError **error){if(!ValidLanguage(language))return FontFail(error,@"不支持的字体语言");NSString *ext=url.pathExtension.lowercaseString;if(![@[@"ttf",@"otf",@"ttc"] containsObject:ext])return FontFail(error,@"请选择 TTF、OTF 或 TTC 字体文件");
+ BOOL scoped=[url startAccessingSecurityScopedResource];NSNumber *size=nil;[url getResourceValue:&size forKey:NSURLFileSizeKey error:nil];if(!size||size.unsignedLongLongValue==0||size.unsignedLongLongValue>128ull*1024*1024){if(scoped)[url stopAccessingSecurityScopedResource];return FontFail(error,@"字体大小无效（最大 128 MiB）");}
+ NSFileManager *fm=NSFileManager.defaultManager;NSURL *dir=FontRoot();if(![fm createDirectoryAtURL:dir withIntermediateDirectories:YES attributes:nil error:error]){if(scoped)[url stopAccessingSecurityScopedResource];return NO;}
+ NSString *file=[NSString stringWithFormat:@"%@-%@.%@",language,NSUUID.UUID.UUIDString,ext];NSURL *dst=[dir URLByAppendingPathComponent:file];BOOL copied=[fm copyItemAtURL:url toURL:dst error:error];if(scoped)[url stopAccessingSecurityScopedResource];if(!copied)return NO;
+ NSString *name=RegisterFont(dst);if(!name.length){[fm removeItemAtURL:dst error:nil];return FontFail(error,@"CoreText 无法读取此字体");}
+ if(!CustomFaces)CustomFaces=[NSMutableDictionary new];CustomFaces[language]=name;NSMutableDictionary *saved=[[NSUserDefaults.standardUserDefaults dictionaryForKey:@"woh.customFonts"] mutableCopy]?:[NSMutableDictionary new];saved[language]=file;[NSUserDefaults.standardUserDefaults setObject:saved forKey:@"woh.customFonts"];return YES;
+}
 static CTFontRef Face(NSString *language,CGFloat size,BOOL italic) CF_RETURNS_RETAINED;
 static CTFontRef Face(NSString *language,CGFloat size,BOOL italic){
- NSString *name=@{@"ja":@"HiraMinProN-W3",@"zh-Hans":@"STSongti-SC-Regular",@"zh-Hant":@"STSongti-TC-Regular",@"en":@"TimesNewRomanPSMT"}[language];
+ NSString *name=CustomFaces[language]?:@{@"ja":@"HiraMinProN-W3",@"zh-Hans":@"STSongti-SC-Regular",@"zh-Hant":@"STSongti-TC-Regular",@"en":@"TimesNewRomanPSMT"}[language];
  UIFont *ui=name?[UIFont fontWithName:name size:size]:nil;
  if(!ui){UIFontDescriptor *desc=[[UIFont systemFontOfSize:size].fontDescriptor fontDescriptorWithDesign:UIFontDescriptorSystemDesignSerif];ui=desc?[UIFont fontWithDescriptor:desc size:size]:[UIFont systemFontOfSize:size];}
  CTFontRef base=CTFontCreateWithName((__bridge CFStringRef)ui.fontName,size,NULL);
@@ -23,11 +43,14 @@ static CTLineRef Line(View s, CTFontRef face,NSString *language,UIColor *fill,UI
 static CTLineRef Line(View s, CTFontRef face,NSString *language,UIColor *fill,UIColor *outline){
  NSMutableDictionary *attrs=[@{(__bridge NSString *)kCTFontAttributeName:(__bridge id)face,(__bridge NSString *)kCTLanguageAttributeName:language?:@"ja"} mutableCopy];
  if(fill)attrs[(__bridge NSString *)kCTForegroundColorAttributeName]=(__bridge id)fill.CGColor;
- if(outline){attrs[(__bridge NSString *)kCTStrokeColorAttributeName]=(__bridge id)outline.CGColor;attrs[(__bridge NSString *)kCTStrokeWidthAttributeName]=@(-std::max(6.5,100./CTFontGetSize(face)));}
+ if(outline){attrs[(__bridge NSString *)kCTStrokeColorAttributeName]=(__bridge id)outline.CGColor;attrs[(__bridge NSString *)kCTStrokeWidthAttributeName]=@(std::max(6.5,100./CTFontGetSize(face)));}
  NSAttributedString *a=[[NSAttributedString alloc]initWithString:NS(s) attributes:attrs];return CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)a);
 }
 static CGFloat Measure(View s,CTFontRef face,NSString *language){if(s.empty())return 0;CTLineRef line=Line(s,face,language,nil,nil);CGFloat w=CTLineGetTypographicBounds(line,NULL,NULL,NULL);CFRelease(line);return w;}
-static void Draw(View s,CTFontRef face,NSString *language,UIColor *fill,UIColor *outline,CGContextRef ctx,CGFloat x,CGFloat y){if(s.empty())return;CTLineRef line=Line(s,face,language,fill,outline);CGContextSetTextPosition(ctx,x,y);CTLineDraw(line,ctx);CFRelease(line);}
+static void Draw(View s,CTFontRef face,NSString *language,UIColor *fill,UIColor *outline,CGContextRef ctx,CGFloat x,CGFloat y){if(s.empty())return;CGContextSaveGState(ctx);CGContextSetBlendMode(ctx,kCGBlendModeNormal);
+ // Match Android: stroke-only pass then an independent fill pass. Never rely on negative stroke width to fill.
+ if(outline){CTLineRef edge=Line(s,face,language,outline,outline);CGContextSetTextPosition(ctx,x,y);CTLineDraw(edge,ctx);CFRelease(edge);}
+ CGContextSetTextDrawingMode(ctx,kCGTextFill);CGContextSetFillColorWithColor(ctx,fill.CGColor);CTLineRef line=Line(s,face,language,fill,nil);CGContextSetTextPosition(ctx,x,y);CTLineDraw(line,ctx);CFRelease(line);CGContextRestoreGState(ctx);}
 @interface WOHTextLayout : NSObject {
 @public Layout value;
 @public CTFontRef faces[4];

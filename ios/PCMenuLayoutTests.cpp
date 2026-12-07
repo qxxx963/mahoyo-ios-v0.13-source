@@ -1,0 +1,5 @@
+#include "PCMenuLayout.h"
+#include <cassert>
+#include <iostream>
+using namespace woh_ios;
+int main(){assert(pcMenuAtlasFits(1720,976));assert(!pcMenuAtlasFits(1719,976));assert(!pcMenuAtlasFits(1720,807));assert(!pcMenuAtlasFits(4097,976));assert(!pcMenuButton("exit"));assert(!pcMenuButton("selection"));int row[]={0,110,220,330,550,660};int msg[]={0,1,2,-1,5,6};for(size_t i=0;i<pcMenuButtons.size();i++){auto b=pcMenuButtons[i];assert(b.sourceY==row[i]&&b.message==msg[i]);assert(pcMenuButton(b.key)==&pcMenuButtons[i]);for(bool on:{false,true}){auto c=pcMenuCrop(b,on);assert(pcMenuCropFits(c,1720,976));assert(c.x==(on?860:1290));}auto r=pcMenuRect(b);assert(r.x==1281&&r.x+r.w<=1920&&r.y>=0&&r.y+r.h<=1080);auto fit=gameCanvas(1792,828);assert(r.contains(designX(fit,fit.x+(r.x+10)*fit.w/1920),designY(fit,fit.y+(r.y+10)*fit.h/1080)));for(size_t j=0;j<i;j++){auto p=pcMenuRect(pcMenuButtons[j]);assert(p.y+p.h<=r.y);}}assert(pcMenuRect(pcMenuButtons.back()).y==829);std::cout<<"PC system menu: 6 visible source rows (bookmark row included), normal/disabled bounds, draw anchors and touch mapping passed\n";}

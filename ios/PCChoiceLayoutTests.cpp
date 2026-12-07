@@ -1,0 +1,6 @@
+#include "PCChoiceLayout.h"
+#include <cassert>
+#include <fstream>
+#include <iostream>
+using namespace woh_ios;
+int main(int argc,char**argv){assert(argc==2);std::ifstream in(argv[1]);assert(in);std::vector<PCChoiceSprite> s;PCChoiceSprite q;while(in>>q.ordinal>>q.x>>q.y>>q.w>>q.h>>q.priority){q.enabled=true;s.push_back(q);}assert(pcChoiceLayoutValid(s));auto a=pcChoiceDrawOrder(s);for(int i=0;i<14;++i)assert(a[i].priority==i);assert(a.front().ordinal==8&&a.back().ordinal==7);int px,py;assert(pcChoicePixel(s[0],0,219,358,1061,px,py)&&px==30&&py==0);assert(!pcChoicePixel(s[0],-1,219,358,1061,px,py));assert(!pcChoicePixel(s[0],0,1080,358,1061,px,py));assert(pcChoicePixel(s[8],1000,1000,423,1346,px,py)&&px==109&&py==983);assert(!pcChoicePixel(s[8],1314,500,423,1346,px,py));auto fit=gameCanvas(1792,828);assert(pcChoicePixel(s[8],designX(fit,fit.x+1000*fit.w/1920.),designY(fit,fit.y+500*fit.h/1080.),423,1346,px,py));auto bad=s;bad[1].priority=bad[0].priority;assert(!pcChoiceLayoutValid(bad));bad=s;bad[1].ordinal=bad[0].ordinal;assert(!pcChoiceLayoutValid(bad));bad=s;bad[0].w=0;assert(!pcChoiceLayoutValid(bad));std::cout<<"PC WIK: 14 actual geometry rows, draw order, edge clipping, touch mapping and invalid layouts passed\n";}
