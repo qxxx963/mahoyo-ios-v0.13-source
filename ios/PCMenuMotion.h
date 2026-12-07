@@ -8,7 +8,7 @@ namespace woh_ios {
 // The runtime's native easing 3 is quadratic out. The iOS exit and page
 // transitions are deliberate approximations, not recovered PC exit code.
 inline constexpr double pcMenuEntryMs=300., pcButtonDelayMs=100., pcButtonStepMs=15., pcButtonDurationMs=125.;
-inline constexpr double pcButtonTravel=200., pcTitleTravel=100., portPageMs=180.;
+inline constexpr double pcTitleTravel=100., portPageMs=180.;
 inline double motionProgress(double ms,double duration){return std::isfinite(ms)&&duration>0?std::clamp(ms/duration,0.,1.):0.;}
 inline double motionEaseOut(double t){t=std::clamp(t,0.,1.);return t*(2.-t);}
 struct MenuMotion {double alpha,offsetX;};
@@ -16,10 +16,16 @@ inline MenuMotion pcMenuPanel(double ms){return {motionProgress(ms,pcMenuEntryMs
 inline MenuMotion pcMenuTitle(double ms){double t=motionProgress(ms,pcMenuEntryMs);return {t,-pcTitleTravel*(1-motionEaseOut(t))};}
 inline MenuMotion pcMenuButtonMotion(double ms,int index){
  if(index<0||index>5)return {0,0};
- // Back has its own 300ms track in the PC initialization.
+ // PC d1007..d103e: both X endpoints use xmm7 (1496), both Y
+ // endpoints use the same per-row value. Back d11dd..d1209 is also
+ // stationary. Fade curve 2 is explicitly passed at d0ef0; Back uses 0.
  double t=index==5?motionProgress(ms,pcMenuEntryMs):motionProgress(ms-pcButtonDelayMs-index*pcButtonStepMs,pcButtonDurationMs);
- return {t,-pcButtonTravel*(1-motionEaseOut(t))};
+ return {index==5?t:t*t,0};
 }
-inline MenuMotion portPageMotion(double ms,int direction){double t=motionProgress(ms,portPageMs);return {t,32.*(direction<0?-1:1)*(1-motionEaseOut(t))};}
+inline double portSmooth(double t){t=std::clamp(t,0.,1.);return t*t*(3.-2.*t);}
+// Exit uses the entry tracks in reverse, with a smooth time envelope. This is
+// a continuity-preserving port policy, not a recovered PC exit track.
+inline double portExitTime(double start,double elapsed){return start*(1.-portSmooth(motionProgress(elapsed,start)));}
+inline MenuMotion portPageMotion(double ms,int direction){double t=motionProgress(ms,portPageMs);return {portSmooth(t),32.*(direction<0?-1:1)*(1-motionEaseOut(t))};}
 inline bool menuInputReady(double ms){return std::isfinite(ms)&&ms>=pcMenuEntryMs;}
 }

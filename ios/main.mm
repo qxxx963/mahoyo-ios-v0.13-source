@@ -15,6 +15,7 @@
 #import "PCChoiceView.h"
 #include "GameCanvas.h"
 #include "PCMenuLayout.h"
+#include "MenuPause.h"
 #include "PCFrontendLayout.h"
 #import <QuartzCore/QuartzCore.h>
 // TextKit remains responsible for scroll/link hit-testing. The background of each
@@ -38,26 +39,44 @@
 @interface WOHHistoryInk : UIView
 @property(nonatomic,strong) NSLayoutManager *layout;
 @property(nonatomic) CGFloat scrollY;
+@property(nonatomic) BOOL gpuComposited;
+- (void)drawViewport:(CGRect)rect;
 @end
 @implementation WOHHistoryInk
-- (void)drawRect:(CGRect)rect {NSLayoutManager *lm=self.layout;if(!lm.textContainers.count)return;NSTextContainer *tc=lm.textContainers.firstObject;CGFloat y=self.scrollY;NSRange glyphs=[lm glyphRangeForBoundingRect:CGRectOffset(rect,-24,y-16) inTextContainer:tc];[lm drawBackgroundForGlyphRange:glyphs atPoint:CGPointMake(24,16-y)];[lm drawGlyphsForGlyphRange:glyphs atPoint:CGPointMake(24,16-y)];}
+- (void)setGpuComposited:(BOOL)gpuComposited {if(_gpuComposited==gpuComposited)return;_gpuComposited=gpuComposited;[self setNeedsDisplay];}
+- (void)drawRect:(CGRect)rect {if(!_gpuComposited)[self drawViewport:rect];}
+- (void)drawViewport:(CGRect)rect {NSLayoutManager *lm=self.layout;if(!lm.textContainers.count)return;NSTextContainer *tc=lm.textContainers.firstObject;CGFloat y=self.scrollY;NSRange glyphs=[lm glyphRangeForBoundingRect:CGRectOffset(rect,-24,y-16) inTextContainer:tc];[lm drawBackgroundForGlyphRange:glyphs atPoint:CGPointMake(24,16-y)];[lm drawGlyphsForGlyphRange:glyphs atPoint:CGPointMake(24,16-y)];}
 @end
 @interface WOHHistoryCanvas : UIScrollView
 @property(nonatomic,copy) NSAttributedString *attributedText;
 @property(nonatomic,readonly) NSTextStorage *textStorage;
 @property(nonatomic,copy) void (^onLink)(NSURL *url);
+@property(nonatomic,copy) void (^onViewport)(UIImage *image);
+- (void)setGPUComposited:(BOOL)composited;
 - (instancetype)initWithLayout:(NSLayoutManager *)layout storage:(NSTextStorage *)storage;
 - (void)scrollRangeToVisible:(NSRange)range;
 - (void)refreshInk;
 @end
-@implementation WOHHistoryCanvas {WOHHistoryInk *_ink;NSLayoutManager *_layout;NSTextStorage *_storage;NSTextContainer *_container;CGFloat _lastWidth;}
+@implementation WOHHistoryCanvas {WOHHistoryInk *_ink;NSLayoutManager *_layout;NSTextStorage *_storage;NSTextContainer *_container;CGFloat _lastWidth;CGRect _lastViewport;BOOL _viewportDirty;}
 - (instancetype)initWithLayout:(NSLayoutManager *)layout storage:(NSTextStorage *)storage {if((self=[super initWithFrame:CGRectZero])){_layout=layout;_storage=storage;_container=layout.textContainers.firstObject;_ink=[WOHHistoryInk new];_ink.layout=layout;_ink.opaque=NO;_ink.backgroundColor=UIColor.clearColor;[_ink addGestureRecognizer:[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(linkTap:)]];[self addSubview:_ink];self.backgroundColor=UIColor.clearColor;self.showsVerticalScrollIndicator=NO;self.alwaysBounceVertical=YES;self.contentInsetAdjustmentBehavior=UIScrollViewContentInsetAdjustmentNever;}return self;}
 - (NSTextStorage *)textStorage{return _storage;}
 - (NSAttributedString *)attributedText{return [_storage copy];}
 - (void)setAttributedText:(NSAttributedString *)value {NSMutableAttributedString *copy=[value mutableCopy];[copy enumerateAttribute:NSLinkAttributeName inRange:NSMakeRange(0,copy.length) options:0 usingBlock:^(id link,NSRange range,BOOL *stop){if(link){[copy addAttribute:NSForegroundColorAttributeName value:[UIColor colorWithRed:.60 green:.90 blue:1 alpha:1] range:range];}}];[_storage setAttributedString:copy];[self refreshInk];}
 - (void)layoutSubviews {[super layoutSubviews];if(fabs(_lastWidth-self.bounds.size.width)>.1){_lastWidth=self.bounds.size.width;[self refreshInk];}else [self updateViewport];}
-- (void)refreshInk {CGFloat width=MAX(1,self.bounds.size.width);_container.size=CGSizeMake(MAX(1,width-48),CGFLOAT_MAX);[_layout ensureLayoutForTextContainer:_container];CGFloat height=MAX(self.bounds.size.height,CGRectGetMaxY([_layout usedRectForTextContainer:_container])+32);self.contentSize=CGSizeMake(width,height);[self updateViewport];}
-- (void)updateViewport {CGRect frame=CGRectMake(0,self.contentOffset.y,self.bounds.size.width,self.bounds.size.height);if(!CGRectEqualToRect(_ink.frame,frame))_ink.frame=frame;_ink.scrollY=self.contentOffset.y;[_ink setNeedsDisplay];}
+- (void)refreshInk {_viewportDirty=YES;CGFloat width=MAX(1,self.bounds.size.width);_container.size=CGSizeMake(MAX(1,width-48),CGFLOAT_MAX);[_layout ensureLayoutForTextContainer:_container];CGFloat height=MAX(self.bounds.size.height,CGRectGetMaxY([_layout usedRectForTextContainer:_container])+32);self.contentSize=CGSizeMake(width,height);[self updateViewport];}
+- (void)setGPUComposited:(BOOL)composited {_ink.gpuComposited=composited;}
+- (void)setHidden:(BOOL)hidden {BOOL changed=hidden!=self.hidden;[super setHidden:hidden];if(changed&&!hidden){_viewportDirty=YES;[self setNeedsLayout];}}
+- (void)updateViewport {CGRect frame=CGRectMake(0,self.contentOffset.y,self.bounds.size.width,self.bounds.size.height);if(!CGRectEqualToRect(_ink.frame,frame))_ink.frame=frame;_ink.scrollY=self.contentOffset.y;[_ink setNeedsDisplay];
+ if(!self.onViewport||self.hidden||!self.window||frame.size.width<=0||frame.size.height<=0)return;
+ if(!_viewportDirty&&CGRectEqualToRect(frame,_lastViewport))return;_lastViewport=frame;_viewportDirty=NO;
+ // Only the visible scroll region, never the complete backlog. Keep the UIKit
+ // hit-test view in place even when Metal composites its rasterized ink.
+ UIGraphicsImageRendererFormat *format=[UIGraphicsImageRendererFormat defaultFormat];format.opaque=NO;
+ auto design=woh_ios::historyContentRect();format.scale=MIN(self.window.screen.scale,MIN(design.w/frame.size.width,design.h/frame.size.height));
+ UIGraphicsImageRenderer *renderer=[[UIGraphicsImageRenderer alloc]initWithSize:frame.size format:format];
+ UIImage *image=[renderer imageWithActions:^(UIGraphicsImageRendererContext *context){[_ink drawViewport:CGRectMake(0,0,frame.size.width,frame.size.height)];}];
+ self.onViewport(image);
+}
 - (void)scrollRangeToVisible:(NSRange)range {if(!range.length||NSMaxRange(range)>_storage.length)return;NSRange glyphs=[_layout glyphRangeForCharacterRange:range actualCharacterRange:NULL];CGRect b=[_layout boundingRectForGlyphRange:glyphs inTextContainer:_container];[self scrollRectToVisible:CGRectOffset(b,24,16) animated:NO];}
 - (void)linkTap:(UITapGestureRecognizer *)tap {CGPoint p=[tap locationInView:_ink];p.x-=24;p.y+=_ink.scrollY-16;if(p.x<0||p.y<0||!_layout.numberOfGlyphs)return;NSUInteger glyph=[_layout glyphIndexForPoint:p inTextContainer:_container fractionOfDistanceThroughGlyph:NULL];if(glyph>=_layout.numberOfGlyphs)return;CGRect rect=[_layout boundingRectForGlyphRange:NSMakeRange(glyph,1) inTextContainer:_container];if(!CGRectContainsPoint(CGRectInset(rect,-2,-2),p))return;NSUInteger ch=[_layout characterIndexForGlyphAtIndex:glyph];if(ch>=_storage.length)return;id link=[_storage attribute:NSLinkAttributeName atIndex:ch effectiveRange:NULL];if([link isKindOfClass:NSURL.class]&&self.onLink)self.onLink(link);}
 @end
@@ -96,6 +115,7 @@
     NSDictionary<NSString *,NSNumber *> *_settings;
     BOOL _settingsOpen;
     WOHGameOverlay *_gameMenu,*_historyBackdrop;
+    __weak WOHGameOverlay *_closingGameMenu;
     UIImage *_historyVoiceIcon,*_historyVoiceActiveIcon;
     WOHHistoryLayoutManager *_historyLayout;
     NSTextStorage *_historyStorage;
@@ -129,19 +149,21 @@
     _scene=[[SceneView alloc] initWithFrame:CGRectZero];_scene.translatesAutoresizingMaskIntoConstraints=NO;[_stage addSubview:_scene];
     UIView *movie=_media.movieView;movie.translatesAutoresizingMaskIntoConstraints=NO;[_stage addSubview:movie];
     _choiceOverlay=[UIView new];_choiceOverlay.translatesAutoresizingMaskIntoConstraints=NO;_choiceOverlay.backgroundColor=UIColor.clearColor;_choiceOverlay.hidden=YES;[_stage addSubview:_choiceOverlay];
-    _historyBackdrop=[[WOHGameOverlay alloc]initWithFrame:CGRectZero];_historyBackdrop.heading=@"剧情回顾";_historyBackdrop.subtitle=@"BACKLOG · 历史语音／剧情回溯";_historyBackdrop.hidden=YES;_historyBackdrop.userInteractionEnabled=NO;[_stage addSubview:_historyBackdrop];
+    _historyBackdrop=[[WOHGameOverlay alloc]initWithFrame:CGRectZero];_historyBackdrop.metalScene=_scene;_historyBackdrop.heading=@"剧情回顾";_historyBackdrop.subtitle=@"BACKLOG · 历史语音／剧情回溯";_historyBackdrop.hidden=YES;_historyBackdrop.userInteractionEnabled=NO;[_stage addSubview:_historyBackdrop];
     _historyStorage=[NSTextStorage new];_historyLayout=[WOHHistoryLayoutManager new];[_historyStorage addLayoutManager:_historyLayout];NSTextContainer *historyContainer=[[NSTextContainer alloc]initWithSize:CGSizeMake(1,CGFLOAT_MAX)];[_historyLayout addTextContainer:historyContainer];_historyView=[[WOHHistoryCanvas alloc]initWithLayout:_historyLayout storage:_historyStorage];_historyView.hidden=YES;[_stage addSubview:_historyView];
     _historyBackdrop.items=@[WOHMenuItem(@"back",@"Back",CGRectMake(1430,956,390,86),YES)];_historyBackdrop.userInteractionEnabled=YES;
     for(UIView *v in @[_scene,movie,_choiceOverlay])[NSLayoutConstraint activateConstraints:@[[v.topAnchor constraintEqualToAnchor:_stage.topAnchor],[v.bottomAnchor constraintEqualToAnchor:_stage.bottomAnchor],[v.leadingAnchor constraintEqualToAnchor:_stage.leadingAnchor],[v.trailingAnchor constraintEqualToAnchor:_stage.trailingAnchor]]];
-    _choicePanel=[[WOHGameOverlay alloc]initWithFrame:CGRectZero];_choicePanel.translatesAutoresizingMaskIntoConstraints=NO;[_choiceOverlay addSubview:_choicePanel];[NSLayoutConstraint activateConstraints:@[[_choicePanel.topAnchor constraintEqualToAnchor:_choiceOverlay.topAnchor],[_choicePanel.bottomAnchor constraintEqualToAnchor:_choiceOverlay.bottomAnchor],[_choicePanel.leadingAnchor constraintEqualToAnchor:_choiceOverlay.leadingAnchor],[_choicePanel.trailingAnchor constraintEqualToAnchor:_choiceOverlay.trailingAnchor]]];
+    _choicePanel=[[WOHGameOverlay alloc]initWithFrame:CGRectZero];_choicePanel.metalScene=_scene;_choicePanel.translatesAutoresizingMaskIntoConstraints=NO;[_choiceOverlay addSubview:_choicePanel];[NSLayoutConstraint activateConstraints:@[[_choicePanel.topAnchor constraintEqualToAnchor:_choiceOverlay.topAnchor],[_choicePanel.bottomAnchor constraintEqualToAnchor:_choiceOverlay.bottomAnchor],[_choicePanel.leadingAnchor constraintEqualToAnchor:_choiceOverlay.leadingAnchor],[_choicePanel.trailingAnchor constraintEqualToAnchor:_choiceOverlay.trailingAnchor]]];
     __weak LabController *weakSelf=self;
-    _historyView.onLink=^(NSURL *url){[weakSelf handleHistoryURL:url];};_historyBackdrop.onSelect=^(NSString *key){if([key isEqual:@"back"])[weakSelf toggleHistory];};
+    _historyView.onLink=^(NSURL *url){[weakSelf handleHistoryURL:url];};
+    _historyView.onViewport=^(UIImage *image){LabController *s=weakSelf;if(s&&[s->_state[@"scene"] isEqual:@"history"])s->_historyBackdrop.historyViewport=image;};
+    _historyBackdrop.onHistoryGPU=^(BOOL ready){LabController *s=weakSelf;if(s)[s->_historyView setGPUComposited:ready];};_historyBackdrop.onSelect=^(NSString *key){if([key isEqual:@"back"])[weakSelf toggleHistory];};
     _pcChoice=[[PCChoiceView alloc] initWithFrame:CGRectZero];_pcChoice.translatesAutoresizingMaskIntoConstraints=NO;[_choiceOverlay addSubview:_pcChoice];
     [NSLayoutConstraint activateConstraints:@[[_pcChoice.topAnchor constraintEqualToAnchor:_choiceOverlay.topAnchor],[_pcChoice.bottomAnchor constraintEqualToAnchor:_choiceOverlay.bottomAnchor],[_pcChoice.leadingAnchor constraintEqualToAnchor:_choiceOverlay.leadingAnchor],[_pcChoice.trailingAnchor constraintEqualToAnchor:_choiceOverlay.trailingAnchor]]];
     _pcChoice.onSelect=^(NSInteger ordinal){LabController *s=weakSelf;if(s)[s selectChoiceOrdinal:ordinal];};
     _pcChoice.onError=^(NSString *message){LabController *s=weakSelf;if(s){s->_output.text=message;s->_output.hidden=NO;}};
     _media.onEvent=^(NSString *type,NSString *payload){[weakSelf receiveMediaEvent:type payload:payload];};
-    _scene.onAction=^(NSString *type,NSString *payload){if([type isEqual:@"action"]&&[payload isEqual:@"extra"])[weakSelf showExtraMenu];else if([type isEqual:@"action"]&&[payload isEqual:@"settings"])[weakSelf showSettings];else if([type isEqual:@"action"]&&[payload isEqual:@"load"])[weakSelf loadSlot];else if([type isEqual:@"action"]&&[payload isEqual:@"exit"])[weakSelf showGameMenu];else [weakSelf send:type payload:payload];};
+    _scene.onAction=^(NSString *type,NSString *payload){LabController *s=weakSelf;if(!s)return;if(([type isEqual:@"action"]||[type isEqual:@"advance"])&&(s->_gameMenu||s->_closingGameMenu||s->_settingsOpen))return;if([type isEqual:@"action"]&&[payload isEqual:@"extra"])[weakSelf showExtraMenu];else if([type isEqual:@"action"]&&[payload isEqual:@"settings"])[weakSelf showSettings];else if([type isEqual:@"action"]&&[payload isEqual:@"load"])[weakSelf loadSlot];else if([type isEqual:@"action"]&&[payload isEqual:@"exit"])[weakSelf showGameMenu];else [weakSelf send:type payload:payload];};
     _scene.onFrame=^(NSDictionary *state,NSString *issue){[weakSelf frame:state issue:issue];};
     _output=[UITextView new];_output.editable=NO;_output.font=[UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];_output.textColor=UIColor.whiteColor;_output.backgroundColor=[UIColor colorWithWhite:0 alpha:.76];_output.layer.cornerRadius=6;_output.textContainerInset=UIEdgeInsetsMake(4,6,4,6);_output.hidden=YES;_output.translatesAutoresizingMaskIntoConstraints=NO;
     _chrome=[UIView new];_chrome.translatesAutoresizingMaskIntoConstraints=NO;_chrome.backgroundColor=[UIColor colorWithWhite:0 alpha:.58];
@@ -156,36 +178,40 @@
 }
 - (void)viewDidLayoutSubviews {[super viewDidLayoutSubviews];auto r=woh_ios::gameCanvas(_stage.bounds.size.width,_stage.bounds.size.height);CGFloat k=r.w/1920.;_historyBackdrop.frame=_stage.bounds;auto h=woh_ios::historyContentRect();_historyView.frame=CGRectMake(r.x+h.x*k,r.y+h.y*k,h.w*k,h.h*k);}
 - (BOOL)prefersHomeIndicatorAutoHidden {return YES;}
-- (void)menuGesture:(UITapGestureRecognizer *)gesture {if(gesture.state!=UIGestureRecognizerStateRecognized||!_state||_importing||_rewinding||_settingsOpen||self.presentedViewController)return;if(_gameMenu){[self dismissGameMenu];return;}if([_extraPanel closeFullCG])return;if([_state[@"scene"] isEqual:@"history"]){[self toggleHistory];return;}if(!_choiceOverlay.hidden||!_extraPanel.hidden||[_state[@"inputRegion"] isKindOfClass:NSDictionary.class]&&[_state[@"inputRegion"][@"active"] boolValue])return;[self showGameMenu];}
-- (void)historySwipe:(UISwipeGestureRecognizer *)gesture {if(gesture.state==UIGestureRecognizerStateRecognized&&[_settings[@"historySwipe"] boolValue]&&[_state[@"scene"] isEqual:@"play"]&&!_gameMenu&&!_settingsOpen&&!_rewinding&&_choiceOverlay.hidden&&_extraPanel.hidden&&![_state[@"movie"] isKindOfClass:NSDictionary.class]&&(![_state[@"inputRegion"] isKindOfClass:NSDictionary.class]||![_state[@"inputRegion"][@"active"] boolValue]))[self toggleHistory];}
-- (void)toolsGesture:(UILongPressGestureRecognizer *)gesture {if(gesture.state!=UIGestureRecognizerStateBegan||!_state||_importing||_rewinding||_settingsOpen||self.presentedViewController||!_choiceOverlay.hidden||!_extraPanel.hidden||![@[@"title",@"play"] containsObject:(_state[@"scene"]?:@"")]||([_state[@"inputRegion"] isKindOfClass:NSDictionary.class]&&[_state[@"inputRegion"][@"active"] boolValue]))return;if(_gameMenu)[self dismissGameMenu];[self showLauncherTools];}
+- (void)menuGesture:(UITapGestureRecognizer *)gesture {if(gesture.state!=UIGestureRecognizerStateRecognized||!_state||_importing||_rewinding||_settingsOpen||self.presentedViewController)return;if(_closingGameMenu)return;if(_gameMenu){[self dismissGameMenuAnimated];return;}if([_extraPanel closeFullCG])return;if([_state[@"scene"] isEqual:@"history"]){[self toggleHistory];return;}if(!_choiceOverlay.hidden||!_extraPanel.hidden||[_state[@"inputRegion"] isKindOfClass:NSDictionary.class]&&[_state[@"inputRegion"][@"active"] boolValue])return;[self showGameMenu];}
+- (void)historySwipe:(UISwipeGestureRecognizer *)gesture {if(gesture.state==UIGestureRecognizerStateRecognized&&[_settings[@"historySwipe"] boolValue]&&[_state[@"scene"] isEqual:@"play"]&&!_gameMenu&&!_closingGameMenu&&!_settingsOpen&&!_rewinding&&_choiceOverlay.hidden&&_extraPanel.hidden&&![_state[@"movie"] isKindOfClass:NSDictionary.class]&&(![_state[@"inputRegion"] isKindOfClass:NSDictionary.class]||![_state[@"inputRegion"][@"active"] boolValue]))[self toggleHistory];}
+- (void)toolsGesture:(UILongPressGestureRecognizer *)gesture {if(gesture.state!=UIGestureRecognizerStateBegan||!_state||_closingGameMenu||_importing||_rewinding||_settingsOpen||self.presentedViewController||!_choiceOverlay.hidden||!_extraPanel.hidden||![@[@"title",@"play"] containsObject:(_state[@"scene"]?:@"")]||([_state[@"inputRegion"] isKindOfClass:NSDictionary.class]&&[_state[@"inputRegion"][@"active"] boolValue]))return;if(_gameMenu)[self dismissGameMenu];[self showLauncherTools];}
 - (WOHOriginalArtLoader)originalArtLoader {
  __weak LabController *weakSelf=self;NSString *language=[self.language copy];return ^(NSString *name,void (^completion)(UIImage *)){LabController *s=weakSelf;if(!s){completion(nil);return;}[s->_scene loadExtraImage:name language:language crop:CGRectZero maxSize:([name hasPrefix:@"menu_btn_"]?4096:1920) completion:completion];};
 }
-- (void)dismissGameMenu {if(!_gameMenu)return;WOHGameOverlay *closing=_gameMenu;_gameMenu=nil;closing.userInteractionEnabled=NO;[closing playExitWithCompletion:^{[closing removeFromSuperview];}];BOOL paused=_menuPaused;_menuPaused=NO;[_media setSuspended:_suspended||_settingsOpen||_rewinding];if(paused&&_state&&!_suspended&&!_settingsOpen)[self send:@"resume" payload:@""];_nextTick=0;}
+// Plain Back/close retains the pause and touch shield through the last frame.
+// Commands that switch scenes/menu owners dismiss synchronously before dispatch.
+- (void)finishMenuDismissal {if(_gameMenu||_closingGameMenu)return;[_extraPanel setModalCovered:NO];BOOL paused=_menuPaused;_menuPaused=NO;[_media setSuspended:woh_ios::gamePaused(_suspended,_menuPaused,_settingsOpen,_rewinding)];if(paused&&_state&&!woh_ios::gamePaused(_suspended,_menuPaused,_settingsOpen,_rewinding))[self send:@"resume" payload:@""];_nextTick=0;}
+- (void)dismissGameMenu {WOHGameOverlay *menu=_gameMenu,*closing=_closingGameMenu;_gameMenu=nil;_closingGameMenu=nil;[menu removeFromSuperview];[closing removeFromSuperview];[self finishMenuDismissal];}
+- (void)dismissGameMenuAnimated {if(!_gameMenu||_closingGameMenu)return;WOHGameOverlay *closing=_gameMenu;_gameMenu=nil;_closingGameMenu=closing;__weak LabController *weakSelf=self;__weak WOHGameOverlay *weakClosing=closing;[closing playExitWithCompletion:^{LabController *s=weakSelf;WOHGameOverlay *view=weakClosing;if(!s||!view||s->_closingGameMenu!=view)return;s->_closingGameMenu=nil;[view removeFromSuperview];[s finishMenuDismissal];}];}
 - (void)openMenu:(NSString *)heading subtitle:(NSString *)subtitle items:(NSArray *)items action:(void (^)(NSString *))action {
- if(!_state||_importing||_rewinding||_settingsOpen||self.presentedViewController)return;
- if(!_gameMenu){_gameMenu=[[WOHGameOverlay alloc]initWithFrame:self.view.bounds];_gameMenu.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[self.view addSubview:_gameMenu];[_gameMenu playEntrance];_menuPaused=YES;[_media setSuspended:YES];[self send:@"pause" payload:@""];if(!_gameMenu)return;}
+ if(!_state||_closingGameMenu||_importing||_rewinding||_settingsOpen||self.presentedViewController)return;
+ if(!_gameMenu){[_closingGameMenu removeFromSuperview];_closingGameMenu=nil;_gameMenu=[[WOHGameOverlay alloc]initWithFrame:self.view.bounds];_gameMenu.metalScene=_scene;_gameMenu.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[self.view addSubview:_gameMenu];[_gameMenu playEntrance];[_extraPanel setModalCovered:YES];_menuPaused=YES;[_media setSuspended:YES];[self send:@"pause" payload:@""];if(!_gameMenu)return;}
  if(![_gameMenu.heading isEqual:heading]){[_gameMenu configureOriginalArt:nil loader:nil];[_gameMenu playEntrance];}_gameMenu.heading=heading;_gameMenu.subtitle=subtitle;_gameMenu.items=items;_gameMenu.onSelect=action;
 }
 - (void)showGameMenu {
- if(!_state||_gameMenu||_settingsOpen||_rewinding||self.presentedViewController)return;
+ if(!_state||_closingGameMenu||_settingsOpen||_rewinding||self.presentedViewController)return;
  if(![_state[@"scene"] isEqual:@"play"]||[_state[@"movie"] isKindOfClass:NSDictionary.class]){[self showLauncherTools];return;}
  NSArray *labels=@[@[@"保存进度",@"读取存档",@"系统设置",@"添加书签",@"返回标题",@"关闭"],@[@"儲存進度",@"讀取存檔",@"系統設定",@"加入書籤",@"返回標題",@"關閉"],@[@"セーブ",@"ロード",@"環境設定",@"しおり",@"タイトルへ",@"閉じる"],@[@"Save",@"Load",@"Settings",@"Bookmark",@"Title",@"Close"]];
  NSArray *names=labels[MAX(0,MIN(3,_language.selectedSegmentIndex))];NSMutableArray *items=[NSMutableArray new];NSUInteger index=0;
  for(auto b:woh_ios::pcMenuButtons){NSString *key=[[NSString alloc]initWithBytes:b.key.data() length:b.key.size() encoding:NSUTF8StringEncoding];auto r=woh_ios::pcMenuRect(b);[items addObject:WOHMenuItem(key,names[index++],CGRectMake(r.x,r.y,r.w,r.h),(![@[@"bookmark",@"save"] containsObject:key]||[_state[@"canSave"] boolValue]))];}
- __weak LabController *weakSelf=self;[self openMenu:@"系统菜单" subtitle:@"" items:items action:^(NSString *key){LabController *s=weakSelf;if(!s)return;if([key isEqual:@"save"]||[key isEqual:@"load"]){[s showSlotPicker:[key isEqual:@"save"]];return;}if([key isEqual:@"bookmark"]){[s showBookmarkConfirm];return;}[s dismissGameMenu];if([key isEqual:@"settings"])[s showSettings];else if([key isEqual:@"title"])[s returnTitle];}];
+ __weak LabController *weakSelf=self;[self openMenu:@"系统菜单" subtitle:@"" items:items action:^(NSString *key){LabController *s=weakSelf;if(!s)return;if([key isEqual:@"save"]||[key isEqual:@"load"]){[s showSlotPicker:[key isEqual:@"save"]];return;}if([key isEqual:@"bookmark"]){[s showBookmarkConfirm];return;}if([key isEqual:@"close"]){[s dismissGameMenuAnimated];return;}if([key isEqual:@"settings"]){[s showSettings];return;}if([key isEqual:@"title"]){[s returnTitle];return;}}];
  [_gameMenu configureOriginalArt:@"pcSystem" loader:[self originalArtLoader]];
 }
 - (BOOL)bookmarkExists {NSURL *url=[[[Importer.destination URLByDeletingLastPathComponent] URLByAppendingPathComponent:@"savedata" isDirectory:YES] URLByAppendingPathComponent:@"bookmark.whs"];NSDictionary *attrs=[NSFileManager.defaultManager attributesOfItemAtPath:url.path error:nil];return [attrs[NSFileType] isEqual:NSFileTypeRegular]&&[attrs[NSFileSize] unsignedLongLongValue]>0;}
-- (void)showBookmarkConfirm {if(![_state[@"canSave"] boolValue])return;__weak LabController *weakSelf=self;[self openMenu:@"添加书签" subtitle:[self bookmarkExists]?@"替换独立书签，不影响普通存档":@"保存当前剧情位置，不占用普通存档槽" items:@[WOHMenuItem(@"yes",@"添加书签",CGRectMake(510,390,900,120),YES),WOHMenuItem(@"no",@"取消",CGRectMake(510,560,900,120),YES)] action:^(NSString *key){LabController *s=weakSelf;if(!s)return;if([key isEqual:@"yes"]){[s send:@"bookmarkSave" payload:@""];BOOL ok=[s->_state[@"notice"] isEqual:@"Saved"];[s dismissGameMenu];if(!ok){s->_output.text=s->_state[@"notice"]?:@"书签保存失败";s->_output.hidden=NO;}}else [s dismissGameMenu];}];}
+- (void)showBookmarkConfirm {if(![_state[@"canSave"] boolValue])return;__weak LabController *weakSelf=self;[self openMenu:@"添加书签" subtitle:[self bookmarkExists]?@"替换独立书签，不影响普通存档":@"保存当前剧情位置，不占用普通存档槽" items:@[WOHMenuItem(@"yes",@"添加书签",CGRectMake(510,390,900,120),YES),WOHMenuItem(@"no",@"取消",CGRectMake(510,560,900,120),YES)] action:^(NSString *key){LabController *s=weakSelf;if(!s)return;if([key isEqual:@"yes"]){[s send:@"bookmarkSave" payload:@""];BOOL ok=[s->_state[@"notice"] isEqual:@"Saved"];[s dismissGameMenu];if(!ok){s->_output.text=s->_state[@"notice"]?:@"书签保存失败";s->_output.hidden=NO;}}else if([s->_state[@"scene"] isEqual:@"play"])[s showGameMenu];else [s dismissGameMenu];}];}
 - (void)showLauncherTools {
  if(!_state||_gameMenu||_settingsOpen||_rewinding||self.presentedViewController)return;
  BOOL title=[_state[@"scene"] isEqual:@"title"],play=[_state[@"scene"] isEqual:@"play"],movie=[_state[@"movie"] isKindOfClass:NSDictionary.class];
  NSArray *keys=title?@[@"start",@"load",@"extra",@"settings",@"language",@"font",@"diagnostic",@"close"]:@[@"save",@"load",@"history",@"auto",@"skip",@"hide",@"settings",@"font",@"title",@"diagnostic",@"close"];
  NSDictionary *names=@{@"diagnostic":@"复制诊断",@"start":@"开始游戏",@"load":@"读取存档",@"extra":@"鉴赏",@"settings":@"系统设置",@"language":@"游戏语言",@"font":@"导入字体",@"close":@"返回",@"save":@"保存进度",@"history":@"剧情回顾",@"auto":[_state[@"automatic"] boolValue]?@"自动播放 · 开":@"自动播放 · 关",@"skip":movie?@"跳过视频":([_state[@"skipping"] boolValue]?@"快进 · 开":@"快进 · 关"),@"hide":@"隐藏／显示文字",@"title":@"返回标题"};
  NSMutableArray *items=[NSMutableArray new];for(NSUInteger i=0;i<keys.count;++i){NSString *k=keys[i];BOOL enabled=![k isEqual:@"save"]||[_state[@"canSave"] boolValue];if([@[@"history",@"auto",@"hide"] containsObject:k])enabled=play&&!movie;if(movie&&[k isEqual:@"settings"])enabled=NO;[items addObject:WOHMenuItem(k,names[k],CGRectMake(270+(i%2)*720,238+(i/2)*125,660,98),enabled)];}
- __weak LabController *weakSelf=self;[self openMenu:@"魔法使之夜" subtitle:@"运行器工具 · 双指轻点返回" items:items action:^(NSString *key){LabController *s=weakSelf;if(!s)return;if([key isEqual:@"language"]){[s showLanguageMenu];return;}if([key isEqual:@"load"]||[key isEqual:@"save"]){[s showSlotPicker:[key isEqual:@"save"]];return;}if([key isEqual:@"extra"]){[s showExtraMenu];return;}if([key isEqual:@"font"]){[s pickFont];return;}[s dismissGameMenu];if([key isEqual:@"close"])return;if([key isEqual:@"diagnostic"]){NSUserDefaults *d=NSUserDefaults.standardUserDefaults;UIPasteboard.generalPasteboard.string=[NSString stringWithFormat:@"Runtime: %@\nRender: %@\nImport: %@",[d stringForKey:@"woh.lastRuntimeDiagnostic"]?:@"",[d stringForKey:@"woh.lastRenderDiagnostic"]?:@"",[d stringForKey:@"woh.lastImportDiagnostic"]?:@""];return;}if([key isEqual:@"start"])[s start];else if([key isEqual:@"history"])[s toggleHistory];else if([key isEqual:@"auto"])[s toggleAuto];else if([key isEqual:@"skip"]){if(movie)[s send:@"movieSkip" payload:[s->_state[@"movie"][@"id"] description]?:@""];else [s toggleSkip];}else if([key isEqual:@"hide"])[s hideText];else if([key isEqual:@"settings"])[s showSettings];else if([key isEqual:@"title"])[s returnTitle];}];
+ __weak LabController *weakSelf=self;[self openMenu:@"魔法使之夜" subtitle:@"运行器工具 · 双指轻点返回" items:items action:^(NSString *key){LabController *s=weakSelf;if(!s)return;if([key isEqual:@"language"]){[s showLanguageMenu];return;}if([key isEqual:@"load"]||[key isEqual:@"save"]){[s showSlotPicker:[key isEqual:@"save"]];return;}if([key isEqual:@"extra"]){[s showExtraMenu];return;}if([key isEqual:@"font"]){[s pickFont];return;}if([key isEqual:@"close"]){[s dismissGameMenuAnimated];return;}[s dismissGameMenu];if([key isEqual:@"diagnostic"]){NSUserDefaults *d=NSUserDefaults.standardUserDefaults;UIPasteboard.generalPasteboard.string=[NSString stringWithFormat:@"Runtime: %@\nRender: %@\nImport: %@",[d stringForKey:@"woh.lastRuntimeDiagnostic"]?:@"",[d stringForKey:@"woh.lastRenderDiagnostic"]?:@"",[d stringForKey:@"woh.lastImportDiagnostic"]?:@""];return;}if([key isEqual:@"start"])[s start];else if([key isEqual:@"history"])[s toggleHistory];else if([key isEqual:@"auto"])[s toggleAuto];else if([key isEqual:@"skip"]){if(movie)[s send:@"movieSkip" payload:[s->_state[@"movie"][@"id"] description]?:@""];else [s toggleSkip];}else if([key isEqual:@"hide"])[s hideText];else if([key isEqual:@"settings"])[s showSettings];else if([key isEqual:@"title"])[s returnTitle];}];
 }
 - (void)showLanguageMenu {NSArray *names=@[@"简体中文",@"繁體中文",@"日本語",@"English"];NSMutableArray *items=[NSMutableArray new];for(NSUInteger i=0;i<names.count;i++)[items addObject:WOHMenuItem([@(i) stringValue],names[i],CGRectMake(340,250+i*143,1240,105),YES)];[items addObject:WOHMenuItem(@"back",@"返回",CGRectMake(760,870,400,95),YES)];__weak LabController *weakSelf=self;[self openMenu:@"游戏语言" subtitle:@"LANGUAGE" items:items action:^(NSString *key){LabController *s=weakSelf;if(!s)return;[s dismissGameMenu];if([key isEqual:@"back"])return;s->_language.selectedSegmentIndex=key.integerValue;[s changeLanguage];}];}
 - (void)pickFont {if(self.presentedViewController||_importing||_rewinding)return;_fontLanguage=[_state[@"language"] isKindOfClass:NSString.class]?_state[@"language"]:self.language;NSMutableArray *types=[NSMutableArray new];for(NSString *ext in @[@"ttf",@"otf",@"ttc"]){UTType *t=[UTType typeWithFilenameExtension:ext];if(t)[types addObject:t];}if(!types.count)[types addObject:UTTypeData];UIDocumentPickerViewController *p=[[UIDocumentPickerViewController alloc]initForOpeningContentTypes:types asCopy:YES];p.delegate=self;_fontPicking=YES;[self presentViewController:p animated:YES completion:nil];}
@@ -211,8 +237,8 @@
 }
 - (void)updateChoice:(NSDictionary *)state {
  NSDictionary *choice=[state[@"choice"] isKindOfClass:NSDictionary.class]?state[@"choice"]:nil;
- if(!choice){[_pcChoice clearChoice];_choiceOverlay.hidden=YES;_choiceRevision=nil;_choiceSending=NO;_choicePanel.items=@[];_textChoices=nil;return;}
- NSString *revision=[choice[@"revision"] isKindOfClass:NSString.class]?choice[@"revision"]:@"";if(!revision.length){_output.text=@"Choice UI: missing revision";return;}if([revision isEqual:_choiceRevision])return;
+ if(!choice){[_pcChoice clearChoice];_choicePanel.hidden=YES;_choiceOverlay.hidden=YES;_choiceRevision=nil;_choiceSending=NO;_choicePanel.items=@[];_textChoices=nil;return;}
+ NSString *revision=[choice[@"revision"] isKindOfClass:NSString.class]?choice[@"revision"]:@"";if(!revision.length){[_pcChoice clearChoice];_choicePanel.hidden=YES;_choiceOverlay.hidden=YES;_choiceRevision=nil;_output.text=@"Choice UI: missing revision";return;}if([revision isEqual:_choiceRevision])return;
  _choiceRevision=[revision copy];_choiceSending=NO;_choiceOverlay.hidden=NO;BOOL picture=[choice[@"profile"] isEqual:@"wik164"];_choicePanel.hidden=picture;
  if(picture){[_pcChoice showChoice:choice language:state[@"language"]?:@"ja" scene:_scene];return;}[_pcChoice clearChoice];
  _textChoices=[choice[@"items"] isKindOfClass:NSArray.class]?choice[@"items"]:@[];_choicePanel.heading=@"请选择";_choicePanel.subtitle=@"";[_choicePanel configureOriginalArt:@"choice" loader:[self originalArtLoader]];[self showTextChoicePage:0];[_choicePanel playEntrance];
@@ -253,18 +279,18 @@
  if(!saving)[items addObject:WOHMenuItem(@"bookmarkLoad",@"书签",CGRectMake(1120,900,245,84),[self bookmarkExists])];
  [items addObject:WOHMenuItem(@"back",@"返回",CGRectMake(1400,900,280,84),YES)];
  __weak LabController *weakSelf=self;
- [self openMenu:saving?@"保存进度":@"读取进度" subtitle:[NSString stringWithFormat:@"%ld / %d",(long)page+1,woh_ios::savePageCount] items:items action:^(NSString *key){LabController *s=weakSelf;if(!s)return;if([key isEqual:@"bookmarkLoad"]){[s dismissGameMenu];[s send:@"bookmarkLoad" payload:@""];return;}if([key hasPrefix:@"page"]){[s showSlotPage:[[key substringFromIndex:4] integerValue] saving:saving];return;}if([key isEqual:@"prev"]||[key isEqual:@"next"]){[s showSlotPage:page+([key isEqual:@"next"]?1:-1) saving:saving];return;}if([key isEqual:@"back"]){[s dismissGameMenu];return;}if(saving){[s openMenu:@"保存确认" subtitle:[NSString stringWithFormat:@"存档槽 %@",key] items:@[WOHMenuItem(@"yes",@"确认保存／覆盖",CGRectMake(350,420,1220,130),YES),WOHMenuItem(@"no",@"取消",CGRectMake(350,610,1220,130),YES)] action:^(NSString *answer){LabController *t=weakSelf;if(!t)return;if([answer isEqual:@"yes"]){[t saveSelectedSlot:key];[t dismissGameMenu];}else [t showSlotPage:page saving:YES];}];}else{[s dismissGameMenu];[s send:@"load" payload:key];}}];
+ [self openMenu:saving?@"保存进度":@"读取进度" subtitle:[NSString stringWithFormat:@"%ld / %d",(long)page+1,woh_ios::savePageCount] items:items action:^(NSString *key){LabController *s=weakSelf;if(!s)return;if([key isEqual:@"bookmarkLoad"]){[s dismissGameMenu];[s send:@"bookmarkLoad" payload:@""];return;}if([key hasPrefix:@"page"]){[s showSlotPage:[[key substringFromIndex:4] integerValue] saving:saving];return;}if([key isEqual:@"prev"]||[key isEqual:@"next"]){[s showSlotPage:page+([key isEqual:@"next"]?1:-1) saving:saving];return;}if([key isEqual:@"back"]){if([s->_state[@"scene"] isEqual:@"play"])[s showGameMenu];else [s dismissGameMenuAnimated];return;}if(saving){[s openMenu:@"保存确认" subtitle:[NSString stringWithFormat:@"存档槽 %@",key] items:@[WOHMenuItem(@"yes",@"确认保存／覆盖",CGRectMake(350,420,1220,130),YES),WOHMenuItem(@"no",@"取消",CGRectMake(350,610,1220,130),YES)] action:^(NSString *answer){LabController *t=weakSelf;if(!t)return;if([answer isEqual:@"yes"]){[t saveSelectedSlot:key];[t dismissGameMenu];}else [t showSlotPage:page saving:YES];}];}else{[s dismissGameMenu];[s send:@"load" payload:key];}}];
  [_gameMenu configureOriginalArt:saving?@"save":@"load" loader:[self originalArtLoader]];
 }
 - (void)toggleHistory {
-    if([_state[@"scene"] isEqual:@"history"]){if(_historyRevision.length)[self send:@"historyClose" payload:_historyRevision];}
+    if([_state[@"scene"] isEqual:@"history"]){if(_historyRevision.length&&_historyView.userInteractionEnabled){_historyView.userInteractionEnabled=NO;__weak LabController *weakSelf=self;[_historyBackdrop playExitWithCompletion:^{LabController *s=weakSelf;if(!s)return;s->_historyView.userInteractionEnabled=YES;if([s->_state[@"scene"] isEqual:@"history"]&&s->_historyRevision.length)[s send:@"historyClose" payload:s->_historyRevision];}];}}
     else if([_state[@"scene"] isEqual:@"play"])[self send:@"history" payload:@""];
 }
 - (void)updateHistory:(NSDictionary *)state {
     BOOL active=[state[@"scene"] isEqual:@"history"];
     _historyButton.enabled=active||[state[@"scene"] isEqual:@"play"];
     [_historyButton setTitle:(active?@"关闭历史":@"历史") forState:UIControlStateNormal];_historyBackdrop.hidden=!active;_historyView.hidden=!active;
-    if(!active){if(_historyArtLanguage){[_historyBackdrop configureOriginalArt:nil loader:nil];_historyArtLanguage=nil;}_historyRevision=nil;_historyReplayPair=nil;_historyActions=nil;_historyLayout.groupRanges=nil;_historyLayout.groupFrame=nil;return;}
+    if(!active){_historyView.userInteractionEnabled=YES;_historyBackdrop.historyViewport=nil;[_historyView setGPUComposited:NO];if(_historyArtLanguage){[_historyBackdrop configureOriginalArt:nil loader:nil];_historyArtLanguage=nil;}_historyRevision=nil;_historyReplayPair=nil;_historyActions=nil;_historyLayout.groupRanges=nil;_historyLayout.groupFrame=nil;return;}
     if(![_historyArtLanguage isEqual:self.language]){_historyArtLanguage=[self.language copy];[_historyBackdrop configureOriginalArt:@"history" loader:[self originalArtLoader]];[_historyBackdrop playEntrance];_historyVoiceIcon=nil;_historyVoiceActiveIcon=nil;_historyLayout.groupFrame=nil;
       NSString *lang=[self.language copy];__weak LabController *weakSelf=self;WOHOriginalArtLoader artLoader=[self originalArtLoader];
       artLoader(@"voice_icon.cbg",^(UIImage *image){LabController *s=weakSelf;if(!s||![s->_historyArtLanguage isEqual:lang]||!image||!woh_ios::atlasSize(image.size.width,image.size.height,200,128))return;
@@ -334,13 +360,14 @@
  [_media setVolumeSettings:_settings];if(_state){[self send:@"textSpeed" payload:[_settings[@"textSpeed"] stringValue]];if(_state)[self send:@"autoDelay" payload:[_settings[@"autoDelay"] stringValue]];}
 }
 - (void)showSettings {
- if(_settingsOpen||_rewinding||_importing||self.presentedViewController)return;
+ if(_settingsOpen||_closingGameMenu||_rewinding||_importing||self.presentedViewController)return;
  if([_state[@"waiting"] isEqual:@"transitionReady"]||[_state[@"movie"] isKindOfClass:NSDictionary.class])return;
- _settingsOpen=YES;[_media setSuspended:YES];if(_state)[self send:@"pause" payload:@""];
+ _settingsOpen=YES;BOOL alreadyPaused=_menuPaused;_gameMenu.hidden=YES;[_media setSuspended:YES];if(_state&&!alreadyPaused)[self send:@"pause" payload:@""];
  WOHSettingsPanel *panel=[[WOHSettingsPanel alloc]initWithValues:_settings];__weak LabController *weakSelf=self;
  panel.originalArtLoader=[self originalArtLoader];
- panel.onFinish=^(NSDictionary *values){LabController *s=weakSelf;if(!s)return;if(values){s->_settings=[values copy];WOHSaveSettings(values);[s applySettings];}s->_settingsOpen=NO;[s->_media setSuspended:s->_suspended||s->_rewinding];if(s->_state&&!s->_suspended)[s send:@"resume" payload:@""];s->_nextTick=0;};
- [self presentViewController:panel animated:YES completion:nil];
+ panel.onFinish=^(NSDictionary *values){LabController *s=weakSelf;if(!s)return;if(values){s->_settings=[values copy];WOHSaveSettings(values);[s applySettings];}s->_settingsOpen=NO;if(s->_gameMenu){s->_gameMenu.hidden=NO;[s->_gameMenu setNeedsDisplay];}[s->_media setSuspended:woh_ios::gamePaused(s->_suspended,s->_menuPaused,s->_settingsOpen,s->_rewinding)];if(s->_state&&!woh_ios::gamePaused(s->_suspended,s->_menuPaused,s->_settingsOpen,s->_rewinding))[s send:@"resume" payload:@""];s->_nextTick=0;};
+ if(_state){[_closingGameMenu removeFromSuperview];_closingGameMenu=nil;panel.metalScene=_scene;[self addChildViewController:panel];panel.view.frame=self.view.bounds;panel.view.autoresizingMask=UIViewAutoresizingFlexibleWidth|UIViewAutoresizingFlexibleHeight;[self.view addSubview:panel.view];[panel didMoveToParentViewController:self];}
+ else [self presentViewController:panel animated:YES completion:nil];
 }
 - (void)changeLanguage {[NSUserDefaults.standardUserDefaults setInteger:_language.selectedSegmentIndex forKey:@"woh.uiLanguage"];if(_state)[self send:@"language" payload:self.language];}
 - (void)saveSlot {if([_state[@"canSave"] boolValue])[self showSlotPicker:YES];}
@@ -348,7 +375,7 @@
 - (void)toggleAuto {[self send:@"auto" payload:@""];}
 - (void)toggleSkip {[self send:@"skip" payload:([_state[@"skipping"] boolValue]?@"0":@"1")];}
 - (void)hideText {[self send:@"hide" payload:@""];}
-- (void)returnTitle {__weak LabController *weakSelf=self;[self openMenu:@"返回标题画面？" subtitle:@"尚未保存的进度可能丢失。" items:@[WOHMenuItem(@"yes",@"返回标题",CGRectMake(350,420,1220,130),YES),WOHMenuItem(@"no",@"继续游戏",CGRectMake(350,610,1220,130),YES)] action:^(NSString *key){LabController *s=weakSelf;if(!s)return;[s dismissGameMenu];if([key isEqual:@"yes"])[s send:@"title" payload:@""];}];}
+- (void)returnTitle {__weak LabController *weakSelf=self;[self openMenu:@"返回标题画面？" subtitle:@"尚未保存的进度可能丢失。" items:@[WOHMenuItem(@"yes",@"返回标题",CGRectMake(350,420,1220,130),YES),WOHMenuItem(@"no",@"继续游戏",CGRectMake(350,610,1220,130),YES)] action:^(NSString *key){LabController *s=weakSelf;if(!s)return;if([key isEqual:@"yes"]){[s dismissGameMenu];[s send:@"title" payload:@""];}else if([s->_state[@"scene"] isEqual:@"play"])[s showGameMenu];else [s dismissGameMenuAnimated];}];}
 - (void)pick {
     if(_importing||_rewinding||_settingsOpen||self.presentedViewController)return;
     if([NSFileManager.defaultManager fileExistsAtPath:Importer.destination.path]){
@@ -383,7 +410,8 @@
     else beginImport();
 }
 - (void)display:(NSDictionary *)state error:(NSError *)error {
-    if(!state){[_pcChoice clearChoice];_state=nil;[_gameMenu removeFromSuperview];_gameMenu=nil;_menuPaused=NO;_chrome.hidden=NO;[_extraPanel update:nil];_extraButton.enabled=NO;[self updateHistory:nil];_choiceOverlay.hidden=YES;_choiceRevision=nil;[_runtime close];[_media close];_stage.hidden=YES;_output.text=error.localizedDescription?:@"No runtime snapshot";_output.hidden=NO;return;}
+    if(!state){[_pcChoice clearChoice];_choicePanel.hidden=YES;_state=nil;[_gameMenu removeFromSuperview];[_closingGameMenu removeFromSuperview];_closingGameMenu=nil;_gameMenu=nil;_menuPaused=NO;_chrome.hidden=NO;[_extraPanel setModalCovered:NO];[_extraPanel update:nil];_extraButton.enabled=NO;[self updateHistory:nil];_choiceOverlay.hidden=YES;_choiceRevision=nil;[_runtime close];[_media close];_stage.hidden=YES;_output.text=error.localizedDescription?:@"No runtime snapshot";_output.hidden=NO;return;}
+    if(_state&& ![_state[@"scene"] isEqual:state[@"scene"]]){[_extraPanel setModalCovered:_gameMenu!=nil||_closingGameMenu!=nil];}
     _state=state;_chrome.hidden=YES;[_scene showState:state];[_media update:state];[self updateChoice:state];[self updateHistory:state];[_extraPanel update:state];_extraButton.enabled=[state[@"scene"] isEqual:@"title"];_saveButton.enabled=[state[@"canSave"] boolValue];[_autoButton setTitle:([state[@"automatic"] boolValue]?@"自动✓":@"自动") forState:UIControlStateNormal];[_skipButton setTitle:([state[@"skipping"] boolValue]?@"快进✓":@"快进") forState:UIControlStateNormal];
     NSString *message=[state[@"error"] isKindOfClass:NSString.class]?state[@"error"]:@"";if(!message.length)message=[state[@"notice"] isKindOfClass:NSString.class]?state[@"notice"]:@"";
     if(message.length){NSLog(@"Mahoyo: %@",message);[NSUserDefaults.standardUserDefaults setObject:message forKey:@"woh.lastRuntimeDiagnostic"];} _output.hidden=YES;
@@ -401,10 +429,10 @@
     [self send:type payload:payload];
 }
 - (void)send:(NSString *)type payload:(NSString *)payload {if(_rewinding||_importing||!_state)return;NSError *e=nil;NSDictionary *s=[_runtime command:type payload:payload error:&e];[self display:s error:e];}
-- (void)tick:(CADisplayLink *)link {if(_suspended||_settingsOpen||_menuPaused||_rewinding||!_state)return;[_media poll:link.timestamp];[_scene refreshTextCursorAtTime:link.timestamp];NSNumber *delay=_state[@"nextTickMs"];if(![delay isKindOfClass:NSNumber.class]||delay.doubleValue<=0){_nextTick=0;return;}if(link.timestamp<_nextTick)return;uint64_t ms=(uint64_t)(CACurrentMediaTime()*1000.);[_runtime waveClock:ms];[self send:@"tick" payload:[NSString stringWithFormat:@"%llu",(unsigned long long)ms]];_nextTick=link.timestamp+MAX(0.016,delay.doubleValue/1000.);}
+- (void)tick:(CADisplayLink *)link {if(woh_ios::gamePaused(_suspended,_menuPaused,_settingsOpen,_rewinding)||!_state)return;[_media poll:link.timestamp];[_scene refreshTextCursorAtTime:link.timestamp];NSNumber *delay=_state[@"nextTickMs"];if(![delay isKindOfClass:NSNumber.class]||delay.doubleValue<=0){_nextTick=0;return;}if(link.timestamp<_nextTick)return;uint64_t ms=(uint64_t)(CACurrentMediaTime()*1000.);[_runtime waveClock:ms];[self send:@"tick" payload:[NSString stringWithFormat:@"%llu",(unsigned long long)ms]];_nextTick=link.timestamp+MAX(0.016,delay.doubleValue/1000.);}
 - (void)frame:(NSDictionary *)s issue:(NSString *)issue {if(_state!=s||_suspended||_rewinding)return;if(issue.length){NSString *detail=[@"Render preview: " stringByAppendingString:issue];NSLog(@"%@",detail);[NSUserDefaults.standardUserDefaults setObject:detail forKey:@"woh.lastRenderDiagnostic"];return;}if([s[@"waiting"] isEqual:@"transitionReady"]&&[s[@"transition"] isKindOfClass:NSDictionary.class]){id ack=s[@"alphaRulePrepareAck"];id token=s[@"transition"][@"id"];if([ack isKindOfClass:NSString.class]&&[ack length])[self send:@"transitionReady" payload:ack];else if([token isKindOfClass:NSNumber.class])[self send:@"transitionReady" payload:[token stringValue]];}}
 - (void)suspend {if(!_state)return;_suspended=YES;[_media setSuspended:YES];[self send:@"pause" payload:@""];}
-- (void)resumeGame {if(!_state)return;_suspended=NO;[_media setSuspended:_rewinding||_settingsOpen||_menuPaused];if(!_settingsOpen&&!_menuPaused)[self send:@"resume" payload:@""];}
+- (void)resumeGame {if(!_state)return;_suspended=NO;[_media setSuspended:woh_ios::gamePaused(_suspended,_menuPaused,_settingsOpen,_rewinding)];if(!woh_ios::gamePaused(_suspended,_menuPaused,_settingsOpen,_rewinding))[self send:@"resume" payload:@""];}
 - (void)start {[self send:@"action" payload:@"start"];}
 - (void)advance {[self send:@"advance" payload:@""];}
 - (void)snapshot {if(_rewinding)return;NSError *e=nil;NSDictionary *s=[_runtime snapshot:&e];[self display:s error:e];}

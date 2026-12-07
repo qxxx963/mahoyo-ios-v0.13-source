@@ -1,0 +1,33 @@
+#include "PCFrontendSprites.h"
+#include "PCSystemMenu.h"
+#include <cassert>
+#include <iostream>
+using namespace woh_ios;
+static bool near(double a,double b){return std::abs(a-b)<1e-7;}
+int main(){
+ CanvasRect row=configSliderRect(0);
+ assert(frontendSlider(row,100,0,100).track.w==896);
+ assert(configTabRect(0).x+configTabRect(4).x+configTabRect(4).w==1920);
+ for(int i=0;i<3;++i){auto r=saveCardRect(i),t=saveThumbnailRect(r);assert(t.y>=r.y+70&&t.y+t.h<=r.y+235&&t.w*9==t.h*16);}
+ for(int flags=0;flags<64;++flags)assert(canReuseMenuScene(flags&1,flags&2,flags&4,flags&8,flags&16,flags&32)==(flags==15));
+ for(int i=0;i<=1000;++i){double value=i/10.;auto g=frontendSlider(row,value,0,100);assert(near(g.t,value/100));assert(near(g.fill.w,g.track.w*g.t));assert(near(g.knob.x+32,g.track.x+g.fill.w));assert(near(frontendSliderValue(row,g.knob.x+32,0,100),value));if(i){FrontendSprite s{0,g.fill,g.fillSample,configRailCrop(true),1};assert(validFrontendSprite(s,896,68));auto uv=pcMenuUV(s.cell,896,68,true);assert(uv[1]>0&&uv[3]<.5&&uv[0]<uv[2]);}else assert(!finiteRect(g.fill));}
+ auto tiny=frontendSlider(row,.0001,0,100);assert(tiny.fillSample.w<1&&validFrontendSprite({0,tiny.fill,tiny.fillSample,configRailCrop(true),1},896,68));
+ assert(frontendSliderValue(row,-200,500,10000)==500);assert(frontendSliderValue(row,3000,500,10000)==10000);assert(frontendSliderValue(row,NAN,0,100)==0);assert(frontendSliderValue({0,0,100,10},20,0,100)==0);
+ for(bool active:{false,true}){auto cell=configKnobCrop(active);assert(validFrontendSprite({0,{0,0,64,64},cell,cell,1},64,132));for(int p=0;p<savePageCount;++p)for(int i=0;i<savePageSize;++i){auto r=saveCardRect(i),c=saveFrameCrop(active);assert(saveSlotAt(p,i)==p*3+i+1);assert(validFrontendSprite({1,r,c,c,active?1.:.4},1560,516));}}
+ auto fit=fitFrontendArt({0,0,320,180},1560,240);assert(near(fit.w,320)&&near(fit.y+fit.h/2,90));assert(!finiteRect(fitFrontendArt({0,0,320,180},0,180)));
+ FrontendSprite good{0,{0,0,100,100},{0,0,10,10},{0,0,10,10},1};assert(validFrontendSprite(good,10,10));auto bad=good;bad.src.x=-1;assert(!validFrontendSprite(bad,10,10));bad=good;bad.src.w=11;assert(!validFrontendSprite(bad,10,10));bad=good;bad.dst.x=NAN;assert(!validFrontendSprite(bad,10,10));bad=good;bad.cell.w=.5;assert(!validFrontendSprite(bad,10,10));bad=good;bad.alpha=1.01;assert(!validFrontendSprite(bad,10,10));bad=good;bad.image=-2;assert(!validFrontendSprite(bad,10,10));FrontendSprite solid{-1,{0,0,1920,1080},{},{},.96,{.025f,.045f,.075f}};assert(validFrontendSprite(solid,1,1));solid.tint[1]=NAN;assert(!validFrontendSprite(solid,1,1));
+ // Runtime mode/overlay gating: no stale draw list may cross a scene change.
+ for(auto scene:{"play","title","history","gallery","music","archive","teatime","movie",""})for(auto style:{"settings","save","load","history","gallery","fullCG","music","archive","extra","choice","wik","teatime",""}){
+  std::string_view m=scene,k=style;bool expected=((k=="settings"||k=="save"||k=="load")&&(m=="play"||m=="title"))||(k=="save"&&m=="teatime")||(k=="teatime"&&m=="teatime")||((k=="choice"||k=="wik")&&m=="play")||(k=="history"&&m=="history")||((k=="gallery"||k=="fullCG")&&m=="gallery")||(k=="music"&&m=="music")||(k=="archive"&&m=="archive")||(k=="extra"&&m=="title");assert(frontendStyleAllowed(k,m)==expected);
+  for(auto current:{"play","title","history","gallery","music","archive","teatime",""})assert(frontendSceneMatches(m,current)==(frontendSceneAllowed(current)&&m==current));
+ }
+ for(int page=0;page<galleryPageCount;++page){for(int i=0;i<galleryPageSize;++i){auto card=galleryCardRect(i),thumb=galleryThumbRect(card);assert(card.contains(thumb.x,thumb.y));assert(thumb.x+thumb.w<=card.x+card.w&&thumb.y+thumb.h<=card.y+card.h);assert(galleryIdAt(page,i)==page*20+i);auto fit=fitFrontendArt(thumb,1920,1080);assert(near(fit.w,336)&&near(fit.h,189));assert(validFrontendSprite({0,thumb,{0,0,336,189},{0,0,336,189},1},336,189));}for(bool active:{false,true}){auto c=galleryPageCrop(page,active);assert(validFrontendSprite({0,{90.+page*76.,968,76,78},c,c,1},1656,234));}}
+ for(int i=0;i<musicPageSize;++i){auto b=musicTrackRect(i);auto edges=frontendOutline(b,2);for(auto e:edges){assert(finiteRect(e));assert(e.x>=b.x&&e.y>=b.y&&e.x+e.w<=b.x+b.w&&e.y+e.h<=b.y+b.h);}for(int page=0;page<musicPageCount;++page)assert(musicRowAt(page,i)==page*14+i);}
+ for(int col=0;col<5;++col)for(bool active:{false,true}){auto c=musicControlCrop(col,active);assert(validFrontendSprite({0,{0,0,137,68},c,c,1},688,184));}
+ for(int i=0;i<4;++i){auto dst=teatimeButtonRect(i);assert(finiteRect(dst)&&dst.x>=0&&dst.y>=0&&dst.x+dst.w<=1920&&dst.y+dst.h<=1080);for(int j=0;j<4;++j){auto c=teatimeButtonCrop(j);assert(validFrontendSprite({0,dst,c,c,1},440,457));}for(bool white:{false,true}){assert(!teatimeAsset(teatimeKeys[i],white).empty());for(bool pressed:{false,true})for(bool enabled:{false,true}){int row=teatimeStateRow(white,pressed,enabled);assert(row>=0&&row<4);}}}
+ assert(!finiteRect(teatimeButtonCrop(-1))&&!finiteRect(teatimeButtonCrop(4))&&!finiteRect(teatimeButtonRect(4)));assert(teatimeAsset("../bad",false).empty());
+ assert(frontendContextMatches("epoch/play/wik164/3","epoch/play/wik164/3"));assert(!frontendContextMatches("epoch/play/wik164/3","epoch/play/wik164/4"));assert(!frontendContextMatches("epoch/play/text161/3","epoch/play/wik164/3"));assert(!frontendContextMatches("epoch/teatime/teatime/5/1","epoch/teatime/teatime/5/2"));assert(!frontendContextMatches("",""));assert(frontendOpacity(NAN)==0&&frontendOpacity(-1)==0&&frontendOpacity(2)==1&&near(frontendOpacity(.375),.375));
+ std::cout<<"PASS: tea atlas crop bounds, native modal and choice scene gates, revision isolation and opacity\n";
+ std::cout<<"PASS: scene/style gate, 420 gallery positions, 56 track positions, page crops, highlights and music controls\n";
+ std::cout<<"PASS: 1001 slider positions and inverse mapping, subpixel filled rail, UV cell isolation, 12 save slots, aspect fit and invalid sprite rejection\n";
+}

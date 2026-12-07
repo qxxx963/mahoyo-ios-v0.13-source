@@ -37,6 +37,9 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
  constexpr sampler nearestSampler(coord::normalized,address::clamp_to_edge,filter::nearest);
  // CoreText bitmap is already premultiplied. Do not unpremultiply or quantize glyph edges.
  if(p.kind==14)return image.sample(linearSampler,in.uv)*p.opacity;
+ // Original menu atlases are uploaded premultiplied. Clamp to texel centers of
+ // the selected cell so filtering never picks up the adjacent button state.
+ if(p.kind==15)return image.sample(linearSampler,clamp(in.uv,p.bounds.xy,p.bounds.zw))*p.opacity;
  if(p.kind==10||p.kind==13){
    float4 d=image.read(uint2(in.position.xy));
    if(p.kind==10)return float4(d.rgb,min(d.a,windowMask(in.position.xy,p,atlas)));

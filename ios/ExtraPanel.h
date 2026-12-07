@@ -6,4 +6,5 @@
 - (instancetype)initWithScene:(SceneView *)scene;
 - (void)update:(NSDictionary *)state;
 - (BOOL)closeFullCG;
+- (void)setModalCovered:(BOOL)covered;
 @end

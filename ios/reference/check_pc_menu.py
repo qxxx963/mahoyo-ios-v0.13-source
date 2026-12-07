@@ -58,6 +58,14 @@ def check(path):
     for addr,value in [(0x285768,1296),(0x28578c,1496),(0x285774,1360),(0x285788,1460)]:
         assert read(addr,'<f')==(float(value),)
     print('PC menu entry call-site constants: 300ms, curve 3, 100ms/125ms/+15ms and two anchor differences verified')
+    for addr, expected in [(0xd0ef0,'c744243002000000'),
+        (0xd0f05,'41b900000100'),(0xd0a06,'f30f103d7e4d1b00'),
+        (0xd101d,'f30f11442430'),(0xd1023,'f30f117c2428'),
+        (0xd1029,'f30f11442420'),(0xd102f,'0f28df'),
+        (0xd11e5,'f3440f114c2430'),(0xd11ec,'f30f117c2428'),
+        (0xd11f2,'f3440f114c2420'),(0xd11f9,'0f28df')]:
+        b=bytes.fromhex(expected);off=offset(addr,len(b));assert data[off:off+len(b)]==b,hex(addr)
+    print('PC ordinary button and Back position tracks have equal X/Y endpoints; button fade curve 2 operand verified')
 
 
 if __name__ == '__main__':

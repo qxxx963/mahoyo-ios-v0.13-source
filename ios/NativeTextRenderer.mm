@@ -80,9 +80,15 @@ static void Draw(View s,CTFontRef face,NSString *language,UIColor *fill,UIColor 
   const auto& lay=p->value;CGFloat offset=scroll(lay,visible,font,h),top=std::min(0.f,lay.rubyTop-(float)font*.2f),right=lay.rightEdge+(cursor?font*.70:0);
   CGContextSaveGState(ctx);CGContextTranslateCTM(ctx,Number(d,@"x",300),Number(d,@"y",120));CGContextClipToRect(ctx,CGRectMake(0,top,right,h-top));CGContextTranslateCTM(ctx,0,-offset-font*.2);CGContextSetTextMatrix(ctx,CGAffineTransformMakeScale(1,-1));CGContextSetLineJoin(ctx,kCGLineJoinRound);
   UIColor *fallback=ItemColor(d[@"color"]);const Glyph *last=nullptr;
-  for(const auto& g:lay.glyphs){int n=std::clamp(visible-g.start,0,g.characters);if(n<=0)break;last=&g;if(g.baseline-offset<-font||g.baseline-offset>h+font)continue;CGFloat a=alpha*(g.start<active?.45:1);UIColor *fill=g.token.color<0?[fallback colorWithAlphaComponent:a]:Ink((uint32_t)g.token.color,a);UIColor *edge=Ink(g.token.shadow,a);int face=g.token.italic?1:0;
+  // Old and active text are contiguous opacity spans. Composite the opaque
+  // fill and outline together, then apply opacity once to each span, rather
+  // than darkening edges by blending two separately translucent passes.
+  CGFloat spanAlpha=-1;bool spanOpen=false;
+  auto endSpan=[&](){if(spanOpen){CGContextEndTransparencyLayer(ctx);CGContextRestoreGState(ctx);spanOpen=false;}};
+  for(const auto& g:lay.glyphs){int n=std::clamp(visible-g.start,0,g.characters);if(n<=0)break;last=&g;if(g.baseline-offset<-font||g.baseline-offset>h+font)continue;CGFloat a=alpha*(g.start<active?.45:1);if(a!=spanAlpha){endSpan();spanAlpha=a;if(a<1){CGContextSaveGState(ctx);CGContextSetAlpha(ctx,a);CGContextBeginTransparencyLayer(ctx,NULL);spanOpen=true;}}UIColor *fill=g.token.color<0?[fallback colorWithAlphaComponent:1]:Ink((uint32_t)g.token.color);UIColor *edge=Ink(g.token.shadow);int face=g.token.italic?1:0;
    Draw(prefix(g.token.base,n),p->faces[face],language,fill,edge,ctx,g.x,g.baseline);int nr=rubyVisible(n,g.characters,count(g.token.reading.value));if(nr)Draw(prefix(g.token.reading.value,nr),p->faces[2+face],language,fill,edge,ctx,g.rubyX,g.rubyY);
   }
+  endSpan();
   if(cursor&&last&&visible>=lay.characters){CGFloat x=last->x+last->width-font*.12,y=last->baseline-font*.48,cw=font*.70,ch=cw*56/45;
    if(separateCursor){if(cursorRect)*cursorRect=CGRectMake(Number(d,@"x",300)+x,Number(d,@"y",120)+y-offset-font*.2,cw,ch);if(cursorAlpha)*cursorAlpha=alpha;}else{CGContextSaveGState(ctx);CGContextSetAlpha(ctx,alpha);CGContextSetFillColorWithColor(ctx,[UIColor colorWithRed:.75 green:.88 blue:.97 alpha:1].CGColor);CGContextMoveToPoint(ctx,x+cw*.5,y+ch*.85);CGContextAddLineToPoint(ctx,x+cw*.15,y+ch*.35);CGContextAddLineToPoint(ctx,x+cw*.5,y+ch*.52);CGContextAddLineToPoint(ctx,x+cw*.85,y+ch*.35);CGContextClosePath(ctx);CGContextFillPath(ctx);CGContextRestoreGState(ctx);}
   }

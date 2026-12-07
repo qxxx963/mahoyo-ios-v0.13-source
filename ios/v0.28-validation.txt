@@ -1,0 +1,180 @@
+v0.28 Linux validation
+16 modal pause combinations and parent/child pause ownership passed
+PC system menu state machine, interruption, disabled input, 9 ordered GPU sprites, atlas UV isolation, 16:9 input and reduced motion passed
+PC menu timing, stagger, easing, reverse endpoints, page motion, input gate and 24 atlas state crops passed
+PC system menu: 6 visible source rows (bookmark row included), normal/disabled bounds, draw anchors and touch mapping passed
+v0.21 paged music/Archive/choice and history canvas bounds passed
+12 preserved slots / 4 pages; verified atlas crop bounds, config tabs, music buttons and slider mapping passed
+PASS: tea atlas crop bounds, native modal and choice scene gates, revision isolation and opacity
+PASS: scene/style gate, 420 gallery positions, 56 track positions, page crops, highlights and music controls
+PASS: 1001 slider positions and inverse mapping, subpixel filled rail, UV cell isolation, 12 save slots, aspect fit and invalid sprite rejection
+Centered canvas, aspect fit and touch mapping passed
+History group, payload, gain and WIK image/grid checks passed
+settings math and bounded prefetch passed
+Dialogue ornament reconstruction passed
+Extra resource, 28 atlas crops and command boundary tests passed
+12 Java parser cases, 78 tokens, 540 ruby reveal samples matched
+Native text parser, UTF-16 reveal, Ruby placement, wrap and scroll checks passed
+PC menu resource table: ja OK
+PC menu resource table: zt OK
+PC menu resource table: zc OK
+PC menu resource table: en OK
+PC menu seven source rows / message IDs, five anchor constants and settings background/frame: OK
+PC settings rail/knob resource tables (4 locales), save/voice/extra resource strings: OK
+PC menu entry call-site constants: 300ms, curve 3, 100ms/125ms/+15ms and two anchor differences verified
+PC ordinary button and Back position tracks have equal X/Y endpoints; button fade curve 2 operand verified
+16 modal pause combinations and parent/child pause ownership passed
+PC system menu state machine, interruption, disabled input, 9 ordered GPU sprites, atlas UV isolation, 16:9 input and reduced motion passed
+PASS: tea atlas crop bounds, native modal and choice scene gates, revision isolation and opacity
+PASS: scene/style gate, 420 gallery positions, 56 track positions, page crops, highlights and music controls
+PASS: 1001 slider positions and inverse mapping, subpixel filled rail, UV cell isolation, 12 save slots, aspect fit and invalid sprite rejection
+..Preparing local media 0/2
+.Preparing local media 0/1
+Preparing local media 0/1
+...Copying data00000.hfa
+.
+----------------------------------------------------------------------
+Ran 7 tests in 0.004s
+
+OK
+-- The CXX compiler identification is GNU 14.2.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+-- Configuring done (0.2s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/v28tests/host
+btn_base3.cbg 604x252 crops=2 OK
+menu_window.cbg 700x1080 crops=0 OK
+conf_frame.cbg 1820x936 crops=0 OK
+conf_sbar.cbg 896x68 crops=2 OK
+conf_sbtn.cbg 64x132 crops=2 OK
+save_win.cbg 1560x516 crops=2 OK
+back_win.cbg 1796x840 crops=2 OK
+voice_icon.cbg 200x128 crops=2 OK
+bg_save.cbg 1920x1080 crops=0 OK
+bg_load.cbg 1920x1080 crops=0 OK
+bg_backlog.cbg 1920x1080 crops=0 OK
+save_page_win.cbg 168x168 crops=4 OK
+cg_page_win.cbg 160x152 crops=4 OK
+cg_cursol.cbg 336x189 crops=0 OK
+btn_base2_zc.cbg 940x364 crops=4 OK
+menu_btn_zc.cbg 1748x948 crops=24 OK
+midasi_system_zc.cbg 560x104 crops=0 OK
+conf_title_zc.cbg 600x88 crops=0 OK
+btn_base0_zc.cbg 1648x384 crops=15 OK
+btn_default_zc.cbg 608x420 crops=2 OK
+title_zc.cbg 1920x152 crops=2 OK
+save_page_btn_zc.cbg 1293x264 crops=12 OK
+back_title_zc.cbg 1920x76 crops=0 OK
+extra_menu_zc.cbg 1224x1104 crops=8 OK
+mu_btn_zc.cbg 688x184 crops=10 OK
+cg_page_btn_zc.cbg 1656x234 crops=42 OK
+cg_title_zc.cbg 600x88 crops=0 OK
+cg_nodata_zc.cbg 360x216 crops=0 OK
+btn_base2_zt.cbg 940x364 crops=4 OK
+menu_btn_zt.cbg 1748x948 crops=24 OK
+midasi_system_zt.cbg 560x104 crops=0 OK
+conf_title_zt.cbg 600x88 crops=0 OK
+btn_base0_zt.cbg 1648x384 crops=15 OK
+btn_default_zt.cbg 608x420 crops=2 OK
+title_zt.cbg 1920x152 crops=2 OK
+save_page_btn_zt.cbg 1293x264 crops=12 OK
+back_title_zt.cbg 1920x76 crops=0 OK
+extra_menu_zt.cbg 1224x1104 crops=8 OK
+mu_btn_zt.cbg 688x184 crops=10 OK
+cg_page_btn_zt.cbg 1656x234 crops=42 OK
+cg_title_zt.cbg 600x88 crops=0 OK
+cg_nodata_zt.cbg 360x216 crops=0 OK
+btn_base2_ja.cbg 940x364 crops=4 OK
+menu_btn_ja.cbg 1748x948 crops=24 OK
+midasi_system_ja.cbg 560x104 crops=0 OK
+conf_title_ja.cbg 600x88 crops=0 OK
+btn_base0_ja.cbg 1648x384 crops=15 OK
+btn_default_ja.cbg 608x420 crops=2 OK
+title_ja.cbg 1920x152 crops=2 OK
+save_page_btn_ja.cbg 1293x264 crops=12 OK
+back_title_ja.cbg 1920x76 crops=0 OK
+extra_menu_ja.cbg 1224x1104 crops=8 OK
+mu_btn_ja.cbg 688x184 crops=10 OK
+cg_page_btn_ja.cbg 1656x234 crops=42 OK
+cg_title_ja.cbg 600x88 crops=0 OK
+cg_nodata_ja.cbg 360x216 crops=0 OK
+btn_base2_en.cbg 940x364 crops=4 OK
+menu_btn_en.cbg 1748x948 crops=24 OK
+midasi_system_en.cbg 560x104 crops=0 OK
+conf_title_en.cbg 600x88 crops=0 OK
+btn_base0_en.cbg 1648x384 crops=15 OK
+btn_default_en.cbg 608x420 crops=2 OK
+title_en.cbg 1920x152 crops=2 OK
+save_page_btn_en.cbg 1293x264 crops=12 OK
+back_title_en.cbg 1920x76 crops=0 OK
+extra_menu_en.cbg 1224x1104 crops=8 OK
+mu_btn_en.cbg 688x184 crops=10 OK
+cg_page_btn_en.cbg 1656x234 crops=42 OK
+cg_title_en.cbg 600x88 crops=0 OK
+cg_nodata_en.cbg 360x216 crops=0 OK
+teatime_archive_b_zc.cbg 440x457 crops=4 OK
+teatime_archive_b_zt.cbg 440x457 crops=4 OK
+teatime_archive_b_ja.cbg 440x457 crops=4 OK
+teatime_archive_b_en.cbg 440x457 crops=4 OK
+teatime_archive_w_zc.cbg 440x457 crops=4 OK
+teatime_archive_w_zt.cbg 440x457 crops=4 OK
+teatime_archive_w_ja.cbg 440x457 crops=4 OK
+teatime_archive_w_en.cbg 440x457 crops=4 OK
+teatime_save_b_zc.cbg 440x457 crops=4 OK
+teatime_save_b_zt.cbg 440x457 crops=4 OK
+teatime_save_b_ja.cbg 440x457 crops=4 OK
+teatime_save_b_en.cbg 440x457 crops=4 OK
+teatime_save_w_zc.cbg 440x457 crops=4 OK
+teatime_save_w_zt.cbg 440x457 crops=4 OK
+teatime_save_w_ja.cbg 440x457 crops=4 OK
+teatime_save_w_en.cbg 440x457 crops=4 OK
+teatime_title_b_zc.cbg 440x457 crops=4 OK
+teatime_title_b_zt.cbg 440x457 crops=4 OK
+teatime_title_b_ja.cbg 440x457 crops=4 OK
+teatime_title_b_en.cbg 440x457 crops=4 OK
+teatime_title_w_zc.cbg 440x457 crops=4 OK
+teatime_title_w_zt.cbg 440x457 crops=4 OK
+teatime_title_w_ja.cbg 440x457 crops=4 OK
+teatime_title_w_en.cbg 440x457 crops=4 OK
+teatime_next_b_zc.cbg 440x457 crops=4 OK
+teatime_next_b_zt.cbg 440x457 crops=4 OK
+teatime_next_b_ja.cbg 440x457 crops=4 OK
+teatime_next_b_en.cbg 440x457 crops=4 OK
+teatime_next_w_zc.cbg 440x457 crops=4 OK
+teatime_next_w_zt.cbg 440x457 crops=4 OK
+teatime_next_w_ja.cbg 440x457 crops=4 OK
+teatime_next_w_en.cbg 440x457 crops=4 OK
+wik_sel00.mzp 358x1061 crops=1 OK
+wik_sel00_mono.mzp 358x1061 crops=1 OK
+wik_sel01.mzp 225x1006 crops=1 OK
+wik_sel01_mono.mzp 225x1006 crops=1 OK
+wik_sel02.mzp 363x1194 crops=1 OK
+wik_sel02_mono.mzp 363x1194 crops=1 OK
+wik_sel03.mzp 500x1160 crops=1 OK
+wik_sel03_mono.mzp 500x1160 crops=1 OK
+wik_sel04.mzp 440x1256 crops=1 OK
+wik_sel04_mono.mzp 440x1256 crops=1 OK
+wik_sel05.mzp 397x1170 crops=1 OK
+wik_sel05_mono.mzp 397x1170 crops=1 OK
+wik_sel06.mzp 264x1031 crops=1 OK
+wik_sel06_mono.mzp 264x1031 crops=1 OK
+wik_sel07.mzp 316x909 crops=1 OK
+wik_sel07_mono.mzp 316x909 crops=1 OK
+wik_sel08.mzp 423x1346 crops=1 OK
+wik_sel08_mono.mzp 423x1346 crops=1 OK
+wik_sel09.mzp 281x1100 crops=1 OK
+wik_sel09_mono.mzp 281x1100 crops=1 OK
+wik_sel10.mzp 333x1123 crops=1 OK
+wik_sel10_mono.mzp 333x1123 crops=1 OK
+wik_sel11.mzp 298x1213 crops=1 OK
+wik_sel11_mono.mzp 298x1213 crops=1 OK
+wik_sel12.mzp 320x1068 crops=1 OK
+wik_sel12_mono.mzp 320x1068 crops=1 OK
+wik_sel13.mzp 391x1038 crops=1 OK
+wik_sel13_mono.mzp 391x1038 crops=1 OK
+PASS: 130 actual decoded images; 652 nonempty bounded crops
+Info.plist and workflow YAML parsed. Linux host configuration, 11 rebuilt portable C++ test programs, 2 sanitizer variants, 7 Python tests, actual local PC EXE static constants and HFA decode. No Apple SDK / Xcode / CoreText GPU / UIKit device validation. No newly recovered exact PC exit tracks or screen coordinates: the exit time envelope, settings geometry and save thumbnail positioning are port improvements, not verified pixel-identical PC behavior.

@@ -1,10 +1,20 @@
 #import <MetalKit/MetalKit.h>
+#ifdef __cplusplus
+#include "PCSystemMenu.h"
+#include "PCFrontendSprites.h"
+#endif
 @interface SceneView : MTKView
 @property(nonatomic,copy) void (^onAction)(NSString *,NSString *);
 @property(nonatomic,copy) void (^onFrame)(NSDictionary *,NSString *);
 - (BOOL)openRoot:(NSURL *)root error:(NSError **)error;
 - (void)showState:(NSDictionary *)state;
 - (void)refreshFont;
+#ifdef __cplusplus
+// Compose original menu sprites in the final display pass, not in save thumbnails.
+- (BOOL)showPCMenuFrame:(const woh_ios::PCMenuFrame &)frame window:(UIImage *)window title:(UIImage *)title atlas:(UIImage *)atlas owner:(id)owner;
+- (BOOL)showFrontendSprites:(const std::vector<woh_ios::FrontendSprite> &)sprites images:(NSArray<UIImage *> *)images style:(NSString *)style owner:(id)owner;
+- (void)clearPCMenuForOwner:(id)owner;
+#endif
 // Capture the last composed game frame, excluding iOS overlays. Main-thread, save only.
 - (UIImage *)saveThumbnail;
 - (void)refreshTextCursorAtTime:(CFTimeInterval)time;

@@ -1,0 +1,25 @@
+20 unique book groups; 80 state crops; nonoverlapping spine hits; chapter window and back bounds passed
+42 real HFA images and 80 nonempty book-state crops verified
+v0.21 paged music/Archive/choice and history canvas bounds passed
+12 preserved slots / 4 pages; verified atlas crop bounds, config tabs, music buttons and slider mapping passed
+PASS: tea atlas crop bounds, native modal and choice scene gates, revision isolation and opacity
+PASS: scene/style gate, 420 gallery positions, 56 track positions, page crops, highlights and music controls
+PASS: 1001 slider positions and inverse mapping, subpixel filled rail, UV cell isolation, 12 save slots, aspect fit and invalid sprite rejection
+test_bad_wrapper_and_unsafe_name (test_media.MediaTests.test_bad_wrapper_and_unsafe_name) ... ok
+test_copy_range (test_media.MediaTests.test_copy_range) ... ok
+test_packed_media_without_ffmpeg (test_media.MediaTests.test_packed_media_without_ffmpeg) ... Preparing local media 0/2
+ok
+test_split_skips_video_but_preserves_map (test_media.MediaTests.test_split_skips_video_but_preserves_map) ... Preparing local media 0/1
+Preparing local media 0/1
+ok
+test_cbg_dimensions_and_truncation (test_prepare.PrepareTests.test_cbg_dimensions_and_truncation) ... ok
+test_mzp_dimensions (test_prepare.PrepareTests.test_mzp_dimensions) ... ok
+test_split_does_not_copy_archives (test_prepare.PrepareTests.test_split_does_not_copy_archives) ... Copying data00000.hfa
+ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.005s
+
+OK
+Info.plist and workflow YAML valid
+Archive coordinates reconstructed against supplied screenshot; no recovered executable coordinate table or exact pull-out animation. Real HFA data was decoded locally. iOS Objective-C++ / Metal / device not built or tested here. Preview uses all unlocked state for illustration.
