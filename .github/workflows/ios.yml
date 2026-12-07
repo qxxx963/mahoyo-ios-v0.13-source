@@ -21,7 +21,7 @@ jobs:
           { xcodebuild -version; cmake --version; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk iphoneos --find metal; xcrun --sdk iphoneos --find metallib; } 2>&1 | tee toolchain.log
           xcrun --sdk iphoneos --find metal
           xcrun --sdk iphoneos --find metallib
-      - name: Verify host CMake configuration (v0.21.1)
+      - name: Verify host CMake configuration (v0.21.2)
         shell: bash
         run: |
           set -o pipefail

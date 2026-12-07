@@ -1,4 +1,7 @@
-# Mahoyo iOS v0.21.1 · CMake 构建修复
+# Mahoyo iOS v0.21.2 · Apple SDK 命名冲突修复
+
+- 修复 `ios/GameOverlay.mm` 中 `Rect()` 与 Apple SDK `MacTypes.h` 的 `Rect` 类型冲突，直接使用 `CGRectMake`。保留所有 UI、动画、存档和 JIT 功能。
+- 本次云端日志确认已通过 v0.21.1 CMake 配置及前置测试；修复后仍需重新执行 Xcode 构建。
 
 ## 升级安装
 
