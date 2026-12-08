@@ -1,81 +1,70 @@
-![WITCH ON THE HOLY NIGHT on phones, tablets and foldables](assets/various.png)
+# 魔法使之夜 · iOS 非官方原生移植
 
-# WITCH ON THE HOLY NIGHT — Unofficial Android Port
+**Mahoyo iOS — WITCH ON THE HOLY NIGHT**
 
-English · [한국어](README.ko.md) · [日本語](README.ja.md)
+`v0.33` · `Build 385` · `iOS 18.0+` · `ARM64` · `开发预览版`
 
-A native Android port designed for phones, tablets and foldables across different screen sizes and aspect ratios. **Install your Steam copy directly on your phone, then play completely offline. No PC is required.**
+## 项目简介
 
-This repository and the distributed APK contain none of the original game's image, audio, video, or dialogue data. Game data is downloaded directly through the Steam account of a user who has legitimately purchased the game.
+本项目是《魔法使之夜》（WITCH ON THE HOLY NIGHT）的非官方 iOS 原生移植项目，基于 [david419kr 的 Android 移植项目](https://github.com/david419kr/mahoyo-steam-android-port) 及其共享 C++ 运行时开发，面向 iPhone 和 iPad。
 
-**[Download the latest APK](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/mahoyo-unofficial.apk)**
+项目采用 C++ 剧情虚拟机、Objective-C++ / UIKit 前端和 Metal 图形渲染，直接读取合法取得的 Steam PC 版游戏资源，不依赖 Wine 或 Windows 模拟器。开发目标是在移动设备上尽可能还原原版剧情、画面演出、声音、菜单和阅读体验，并提供适合触屏的操作方式。
 
-## iOS v0.33 Stage 28 / Build 371 — current source package
+本仓库提供当前版本源码，不提供已签名 IPA、商业游戏资源或澄空汉化文本。iOS 端不提供 Steam 登录及下载功能。
 
-This cleaned source archive contains the current iOS port and its shared runtime, plus the upstream Android project. See [Build 385 optional story unlock](BUILD385-STORY-UNLOCK.md), [Build 384 CHS corpus probes and performance](BUILD384-CORPUS-PERFORMANCE.md), [Build 382 mouse and menu refinements](BUILD382-MOUSE-MENU.md), [Build 381 original bitmap fonts and rule rendering](BUILD381-FONTS-RULES.md), [Build 379 next scene and persistent read progress](BUILD379-SCENE-NAVIGATION-READ-PROGRESS.md), [Build 377 previous checkpoint preview](BUILD377-PREVIOUS-SCENE.md), [Build 376 scene checkpoint diagnostics](BUILD376-SCENE-CHECKPOINTS.md), [Build 375 VM bitmap diagnostics](BUILD375-VM-BITMAP-DIAGNOSTICS.md), [Build 374 continuous rewind notes](BUILD374-CONTINUOUS-REWIND.md), [Build 373 system sound notes](BUILD373-SYSTEM-SOUND.md), [Build 372 rewind notes](BUILD372-READING-REWIND.md), and [Build 371 menu interaction notes](BUILD371-MENU-INTERACTION.md) and [Build 370 virtual mouse notes](BUILD370-VIRTUAL-MOUSE.md) and [Build 369 tea/reading/dialog notes](BUILD369-PC-TEA-READING-DIALOG.md) and [Build 368 history and CG motion notes](BUILD368-PC-HISTORY-CG-MOTION.md). Start with [iOS setup and build instructions (Chinese)](IOS-START-HERE.md) and [Build 367 save/load motion notes](BUILD367-PC-SAVE-MOTION.md) and [Build 366 archive motion notes](BUILD366-ARCHIVE-MOTION.md) and [Build 365 tools drawer notes](BUILD365-TOOLS-DRAWER.md) and [Build 364 PC menu calibration notes](BUILD364-PC-MENU-CALIBRATION.md). [Stage 28 release notes](V033-STAGE28.md) describe the historical base version. The iOS target is ARM64, iOS 18+, and does not include Steam sign-in or downloading. Use your own game resources. Xcode build and device behavior remain unverified.
+## 主要功能
 
-## What you need
+- **原生运行引擎**：HFA 资源读取、LenZu 解压、CHS 剧情虚拟机及多语言文本处理。
+- **图形与音频**：Metal 图层渲染、遮罩转场、背景音乐、语音和音效播放。
+- **原版界面**：标题、书库、存读档、历史、设置、图录、音乐等菜单的移植。
+- **阅读功能**：自动阅读、已读快进、历史回溯、连续回溯、快速存读档及语音重播。
+- **存档管理**：120 个普通存档槽、独立快速存档及持久化已读记录。
+- **移动端操作**：直接触屏、虚拟鼠标、双指手势和右侧悬浮工具栏。
+- **语言与字体**：简体中文、繁体中文、日语和英语；支持导入自定义字体及本地澄空汉化文本。
+- **全剧情解锁**：标题界面悬浮工具栏可开放全部 73 个书库剧情入口，默认关闭，不修改真实通关记录或自动解锁 CG、音乐、成就。
 
-- A Steam account that owns **WITCH ON THE HOLY NIGHT**.
-- A 64-bit ARM Android device running Android 9 or later, with OpenGL ES 3.0.
-- Internet access for sign-in and installation, and about **20 GB of free space** for a direct Steam installation. The app shows the required space.
+前后场景跳转及原版位图字体仍为默认关闭的实验功能，原版演出与界面细节仍需校准。
 
-### Tested performance
+## 系统要求与构建
 
-- Runs smoothly at 60 FPS on a Snapdragon 7 Gen 1 device with 8 GB of RAM.
-- Also confirmed to run on a Dimensity 720 device with 2.5 GB of RAM, but significant frame drops occur on hardware at this level.
-
-These are observations from tested devices, not minimum requirements. Performance may vary by device and scene.
-
-## Install from Steam
-
-1. Install the APK on your Android device. Allow installation from the app you opened it with if Android asks.
-2. Open the app and sign in to Steam using **Sign in with QR**, or your account name and password with Steam Guard approval.
-3. After ownership verification, choose **Download from Steam**.
-4. Wait for downloading and game-data preparation to finish.
-5. Tap **Play**.
-
-Once installed, the game works **fully offline**, with no periodic Steam sign-in. If a download is interrupted, sign in again and choose **Download from Steam** to resume.
-
-### Using Steam Mobile on the same phone?
-
-You can display the login QR on another screen:
-
-1. Tap **Show QR on another device** and open the displayed address in a browser on a PC, tablet or another phone.
-2. Keep both devices on the same local network: the same Wi-Fi, or a wired connection to the same router.
-3. On your phone, tap **Open Steam authenticator**, scan the QR on the other screen and approve the sign-in.
-
-The QR refreshes automatically. The **?** button next to QR sharing explains the steps in the app.
-
-## Controls
-
-| Gesture | Action |
+| 项目 | 要求 |
 | --- | --- |
-| Tap | Advance text |
-| Two-finger tap | Show or hide the menu |
-| Swipe down | History |
-| Swipe up | Settings |
-| Swipe right | Save |
-| Swipe left | Load |
-| Hold for one second | Skip until you release |
+| 目标系统 | iOS / iPadOS 18.0 或以上 |
+| CPU 架构 | ARM64 |
+| 图形接口 | Metal |
+| 构建环境 | macOS、完整 Xcode（含 iPhoneOS SDK 与 Metal 工具）、CMake |
+| 游戏资源 | 自行合法取得的完整 Steam PC 版 1.1 游戏目录或兼容准备包 |
 
-Swipe in the opposite direction to close a menu. If dialogue or a menu can scroll, reach the scroll edge before swiping farther. You can reverse a menu-opening swipe to cancel it.
+在 Mac 上进入项目根目录执行：
 
-In **Settings → Display**, choose the original 16:9 view (fit the complete image) or an adaptive layout (fill and crop), and full-screen or bottom-panel dialogue. **Automatic** dialogue layout adapts to the available screen space. Text size and margins are adjustable.
+```bash
+bash scripts/build-ios-local.sh
+```
 
-In History, use the rewind button and confirm to return to that dialogue scene. History stored in existing saves is supported too. Save files are not overwritten. Restoration may take a moment; if the destination cannot be verified, your current progress is kept.
+构建脚本需要联网获取依赖。成功后预期输出 `dist-ios/MahoyoIOS-preview-unsigned.ipa`，安装前需自行签名。也可使用仓库中的 GitHub Actions 工作流构建。
 
-## Updates and save backups
+详细操作与资源导入见 [iOS 构建及使用指南](IOS-START-HERE.md)。
 
-Update checks are enabled by default and run once at launch. Offline checks are silently skipped. You can skip one version or turn notifications off, and use **Settings → Game** to check manually or reset those preferences. Updates come from GitHub releases; the app verifies the APK package and signing certificate before opening Android’s installation confirmation.
+## 项目结构
 
-Use **Export ZIP** and **Import ZIP** in the Save/Load header to back up manual slots, thumbnails and shared progress. Import uses empty slots first and shows the exact slots to be overwritten if there is not enough room. Image, clear and achievement unlocks are merged; existing settings and navigation state are preserved. Export a ZIP before uninstalling or clearing app storage. Hold an occupied slot to delete only that save and its thumbnail; two irreversible-deletion confirmations are required. Shared progress is kept.
+| 目录 | 用途 |
+| --- | --- |
+| `ios/` | iOS 前端、Metal 渲染、音频与资源导入 |
+| `runtime/` | 共享 C++ 运行时与剧情虚拟机 |
+| `android/` | 保留的上游 Android 工程及参考实现 |
+| `data/` | 资源配置及格式描述 |
+| `tools/`、`scripts/` | 资源处理与构建工具 |
+| `tests/` | 主机测试 |
+| `dependencies/`、`licenses/` | 依赖配置与许可 |
 
-Saves are kept on this device. Uninstalling the app or clearing its storage removes its installed data and saves.
+## 当前开发状态
 
-This is an unofficial project, not affiliated with the game’s publisher or Valve. Game files are downloaded using your own Steam account.
+当前源码版本为 **v0.33 Build 385**。原版 250 个 CHS 脚本已完成 VM 入口测试，但测试在首个 Host 调用处停止或正常结束，并非完整剧情通关。全剧情解锁已进行模拟书库入口测试，实际商业剧情仍需验证。
 
-## License
+尚未完成 Xcode 编译、Metal 真机渲染、iPhone / iPad 兼容性及完整剧情测试。本版本为开发预览源码，不代表可正式发行的成品。
 
-Original project source code is [MIT licensed](LICENSE). [Third-party components](THIRD_PARTY_NOTICES.md) retain their own licenses. Game content, translations and the demonstration screenshot are not covered by the project license.
+## 许可与声明
 
+本项目为非官方移植，与原游戏开发商、发行商及 Valve 无隶属关系。请使用自己合法取得的游戏资源。
+
+上游源码采用 [MIT 许可证](LICENSE)，第三方组件及衍生代码遵循各自许可，详见 [第三方许可声明](THIRD_PARTY_NOTICES.md)。原版游戏内容、翻译及上游演示图片不属于项目源码许可证授权范围。
