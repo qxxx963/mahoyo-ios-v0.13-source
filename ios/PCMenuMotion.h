@@ -28,5 +28,20 @@ inline double portSmooth(double t){t=std::clamp(t,0.,1.);return t*t*(3.-2.*t);}
 // a continuity-preserving port policy, not a recovered PC exit track.
 inline double portExitTime(double start,double elapsed){return start*(1.-portSmooth(motionProgress(elapsed,start)));}
 inline MenuMotion portPageMotion(double ms,int direction){double t=motionProgress(ms,portPageMs);return {portSmooth(t),32.*(direction<0?-1:1)*(1-motionEaseOut(t))};}
+// PC Steam title/Extra switch: alpha track construction at 11e6a2..11e6d6,
+// 11eaa3..11ec60 and 11ef04..11f1b8, 11f313..11f34a. Delay is in ms.
+// Position track at 11e722..11e761 / 11f396..11f3d8 has 20px Y delta,
+// 350ms duration and no delay. Curve argument 0; linear port sampling.
+// Keep Build 361's requested compact Extra layout; no PC mouse cursor sprites.
+inline constexpr double pcExtraFadeMs=250.,pcExtraMoveMs=350.,pcExtraMoveY=20.;
+inline constexpr double pcExtraEnterMs=875.,pcExtraReturnMs=1025.;
+inline double pcExtraTransitionDuration(bool returning){return returning?pcExtraReturnMs:pcExtraEnterMs;}
+struct ExtraRowMotion {double alpha,offsetY;};
+inline ExtraRowMotion pcExtraRowMotion(double ms,bool returning,bool title,int row){
+ const int count=title?6:4;if(row<0||row>=count)return {0,0};
+ const bool outgoing=title!=returning;
+ if(outgoing){const double delay=(count-1-row)*(title?50.:75.);return {1.-motionProgress(ms-delay,pcExtraFadeMs),pcExtraMoveY*motionProgress(ms,pcExtraMoveMs)};}
+ return {motionProgress(ms-(400.+75.*row),pcExtraFadeMs),0};
+}
 inline bool menuInputReady(double ms){return std::isfinite(ms)&&ms>=pcMenuEntryMs;}
 }

@@ -73,7 +73,7 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
  if(p.kind==8)return float4(s,sa*p.opacity);
  if(p.kind==11)return float4(1.f,1.f,1.f,c.a);
  if(p.kind==9){float4 d=dest.read(uint2(in.position.xy));float mask=windowMask(in.position.xy,p,atlas);return float4(woh_ios::windowChild(d.r,s.r,d.a,mask,sa,p.opacity,p.blend,p.flag),woh_ios::windowChild(d.g,s.g,d.a,mask,sa,p.opacity,p.blend,p.flag),woh_ios::windowChild(d.b,s.b,d.a,mask,sa,p.opacity,p.blend,p.flag),d.a);}
- if(p.pad==1){float red=palette.sample(linearSampler,in.position.xy/float2(1920.f,1080.f)).r;sa*=woh_ios::layerRuleAlpha(red,p.progress,p.strength);}
+ if(p.pad==1){float red=palette.sample(nearestSampler,in.position.xy/float2(1920.f,1080.f)).r;sa*=woh_ios::layerRuleAlpha(red,p.progress,p.strength);}
  // Offscreen native109 wave and noise prepasses write straight RGBA with blending disabled.
  if(p.kind==4)return sa>0.f?float4(s,sa):float4(0.f);
  if(p.kind>=5&&p.kind<=7){

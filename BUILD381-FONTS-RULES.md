@@ -1,0 +1,20 @@
+# Build 381 — expanded optional PC bitmap fonts and rule rendering validation
+
+Combined Build 380/381 milestone, based on Build 379. The font experiment remains off by default. The scene-navigation previews remain off by default. Runtime and save data schema are unchanged.
+
+## Bitmap fonts
+- Four locale families from the user-provided data00100.hfa: ja (00), en (01), simplified Chinese (02), traditional Chinese (03). Normal `FontXX0001.ccit`, half-width `FontXX0000.ccit`, italic `FontXX0100.ccit`. Use the actual CCIT table and matching FONT_<locale> page names; normal fixed 73px cells, half-width and italic explicit rectangles. For ordinary non-ruby single BMP glyphs, prefer a valid half-width glyph when present, then normal; italic uses its separate table and falls back to CoreText on a miss. No glyph remapping. Actual renderer tokenization/reveal still determines which glyphs are eligible.
+- Validate each table's rectangle family, dimensions and page bounds, maintain separate locale/style cache keys and a global 8-page alpha cache, retain 12 MiB glyph mask cache target. Cache reset permits retry. Draw width preserves the original rectangle aspect ratio. Baseline and scale are still approximations, CoreText owns advances, line breaking, complex/multi-scalar tokens, ruby and unsupported characters. Custom imported fonts retain priority. Known modified/unknown simplified-Chinese backup state disables the experiment for that locale; other languages can use it independently. As before, externally modified installations without a backup cannot reliably be identified. No fonts included.
+- Actual HFA contains 16 CCIT tables and 155 total font pages (154 locale pages + special gaiji). The unused Font3 tables and gaiji page are not integrated; ruby mapping, PC metrics, full glyph coverage in actual dialogue and device visual fidelity are not established.
+
+## Rule rendering
+- Full-screen transition rules now require 1920x1080 before use. Existing premultiplied loose-PNG support retained for full scene rules; layer rules continue requiring straight textures. Missing or wrong dimensions are reported as render issues, not a successful transition frame. Layer alpha-rule sampler changed to nearest in Metal to match Android's explicit GL_NEAREST selection. Full-screen rule sampler was already nearest. This is a reference-renderer consistency change, not proof of PC sampler settings or a perceptible difference at pixel centers.
+- Real user-provided data00010.hfa contains 14 rule CBG files. Decode all 29,030,400 pixels; all are opaque grayscale 1920x1080 and have nontrivial red-channel distributions. Existing native progress mapping and blend math are not changed. No additional unsupported special-effect opcodes enabled. New validation covers actual rule files plus 723,712 scalar alpha/complement/preview comparison cases and exact endpoints. No Metal GPU output or PC pixel-by-pixel comparison performed.
+
+## Reproduce
+```
+cmake -S . -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++
+cmake --build build-host --target mahoyo_ios_bitmap_font_tests mahoyo_ios_rule_asset_tests
+python tools/verify_font_rule_archives.py /path/to/original-hfa-folder build-host
+```
+The script extracts only relevant assets into a temporary directory and removes them on exit. All 12 tested CCIT tables and 117 matching pages from the real HFA: 10,632/10,646 masks accepted, 14 mask rejections/fallbacks (raw table entries, including whitespace; not a measured rendered glyph coverage rate). 10/10 selected host CTest tests passed in the default configuration. Includes existing runtime API, effect, text, history, rewind and render math regression tests. Scene-history diagnostic configuration not rebuilt for this release. No Xcode/iOS SDK, no actual Objective-C++/Metal compilation or iPhone test, no full commercial story execution, no IPA. Preserve original data and previous source archive. Next: menu/cursor detail and remaining visual/compatibility calibration; do not treat special effects or font metrics as fully finished.

@@ -42,13 +42,13 @@ static NSDictionary *Parse(const char *result, NSError **error) {
     try { return Parse(woh_snapshot(_handle),error); }
     catch(...){if(error)*error=RuntimeError(@"Snapshot failed");return nil;}
 }
-- (void)rewindHistory:(NSString *)payload completion:(void (^)(NSDictionary *,NSError *))completion {
+- (void)restoreHistory:(NSString *)payload command:(NSString *)command completion:(void (^)(NSDictionary *,NSError *))completion {
     NSAssert(NSThread.isMainThread,@"Main thread required");
     if(_rewinding||!_handle){completion(nil,RuntimeError(@"Runtime not ready"));return;}
-    _rewinding=YES;uint64_t handle=_handle;NSString *request=[payload copy];
+    _rewinding=YES;uint64_t handle=_handle;NSString *request=[payload copy];NSString *action=[command copy];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{@autoreleasepool{
       NSError *error=nil;NSDictionary *state=nil;
-      try{state=Parse(woh_command(handle,"historyRewind",request.UTF8String),&error);}
+      try{state=Parse(woh_command(handle,action.UTF8String,request.UTF8String),&error);}
       catch(const std::exception& e){error=RuntimeError([NSString stringWithUTF8String:e.what()]?:@"Rewind error");}catch(...){error=RuntimeError(@"Rewind error");}
       dispatch_async(dispatch_get_main_queue(),^{self->_rewinding=NO;completion(state,error);});
     }});

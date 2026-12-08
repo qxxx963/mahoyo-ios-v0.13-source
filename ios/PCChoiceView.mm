@@ -1,4 +1,5 @@
 #import "PCChoiceView.h"
+#import "SystemSoundEvent.h"
 #import "SceneView.h"
 #include "PCChoiceLayout.h"
 #include "PCFrontendDraw.h"
@@ -14,9 +15,9 @@ using namespace woh_ios;
 @end
 // Convert to a known 32-bit format before extracting alpha. No assumption about the source byte order.
 static NSData *Alpha(UIImage *image,int *width,int *height){CGImageRef img=image.CGImage;if(!img)return nil;size_t w=CGImageGetWidth(img),h=CGImageGetHeight(img);if(!w||!h||w*h>16*1024*1024)return nil;std::vector<uint8_t> rgba(w*h*4);CGColorSpaceRef cs=CGColorSpaceCreateDeviceRGB();CGContextRef c=cs?CGBitmapContextCreate(rgba.data(),w,h,8,w*4,cs,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big):NULL;if(cs)CGColorSpaceRelease(cs);if(!c)return nil;CGContextSetBlendMode(c,kCGBlendModeCopy);CGContextDrawImage(c,CGRectMake(0,0,w,h),img);CGContextRelease(c);NSMutableData *a=[NSMutableData dataWithLength:w*h];auto dst=(uint8_t *)a.mutableBytes;for(size_t i=0;i<w*h;i++)dst[i]=rgba[4*i+3];*width=(int)w;*height=(int)h;return a;}
-@implementation PCChoiceView {std::vector<PCChoiceSprite> _sprites;NSMutableDictionary<NSNumber *,PCChoiceImage *> *_images;NSUInteger _generation;PCChoicePress _press;BOOL _ready;__weak SceneView *_metalScene;}
-- (instancetype)initWithFrame:(CGRect)frame {if((self=[super initWithFrame:frame])){self.backgroundColor=UIColor.clearColor;self.opaque=NO;self.hidden=YES;self.contentMode=UIViewContentModeRedraw;self.multipleTouchEnabled=NO;_press.cancel();}return self;}
-- (void)clearChoice {[_metalScene clearPCMenuForOwner:self];_metalScene=nil;++_generation;_sprites.clear();_images=nil;_press.cancel();_ready=NO;self.hidden=YES;[self setNeedsDisplay];}
+@implementation PCChoiceView {std::vector<PCChoiceSprite> _sprites;NSMutableDictionary<NSNumber *,PCChoiceImage *> *_images;NSUInteger _generation;PCChoicePress _press;UITouch *_activeTouch;BOOL _ready;__weak SceneView *_metalScene;}
+- (instancetype)initWithFrame:(CGRect)frame {if((self=[super initWithFrame:frame])){self.backgroundColor=UIColor.clearColor;self.opaque=NO;self.hidden=YES;self.contentMode=UIViewContentModeRedraw;self.multipleTouchEnabled=YES;_press.cancel();}return self;}
+- (void)clearChoice {[_metalScene clearPCMenuForOwner:self];_metalScene=nil;++_generation;_sprites.clear();_images=nil;_activeTouch=nil;_press.cancel();_ready=NO;self.hidden=YES;[self setNeedsDisplay];}
 - (void)showChoice:(NSDictionary *)choice language:(NSString *)language scene:(SceneView *)scene {
  [self clearChoice];_metalScene=scene;self.hidden=NO;NSArray *items=[choice[@"items"] isKindOfClass:NSArray.class]?choice[@"items"]:@[];
  if(![choice[@"coordinateUnits"] isEqual:@"parent-canvas-pixels"]||[choice[@"canvasWidth"] intValue]!=1920||[choice[@"canvasHeight"] intValue]!=1080||items.count!=14){if(self.onError)self.onError(@"原版 WIK 坐标数据无效");return;}
@@ -32,9 +33,13 @@ static NSData *Alpha(UIImage *image,int *width,int *height){CGImageRef img=image
 - (void)drawRect:(CGRect)rect {
  if(_ready&&!self.hidden&&self.window&&_metalScene){WOHFrontendDraw d;bool valid=true;for(auto s:_sprites){PCChoiceImage *entry=_images[@(s.ordinal)];UIImage *image=s.ordinal==_press.highlighted&&entry.color?entry.color:entry.mono;if(!d.full(image,{double(s.x),double(s.y),double(s.w),double(s.h)}))valid=false;}if(valid&&[_metalScene showFrontendSprites:d.sprites images:d.images style:@"wik" owner:self])return;}
  [_metalScene clearPCMenuForOwner:self];auto fit=gameCanvas(self.bounds.size.width,self.bounds.size.height);if(fit.w<=0)return;CGContextRef c=UIGraphicsGetCurrentContext();if(!c)return;CGContextSaveGState(c);CGContextTranslateCTM(c,fit.x,fit.y);CGContextScaleCTM(c,fit.w/1920.,fit.h/1080.);CGContextClipToRect(c,CGRectMake(0,0,1920,1080));for(auto s:_sprites){PCChoiceImage *entry=_images[@(s.ordinal)];UIImage *image=s.ordinal==_press.highlighted&&entry.color?entry.color:entry.mono;[image drawInRect:CGRectMake(s.x,s.y,s.w,s.h)];}CGContextRestoreGState(c);}
-- (NSInteger)hit:(UITouch *)touch {if(!_ready)return -1;auto fit=gameCanvas(self.bounds.size.width,self.bounds.size.height);CGPoint p=[touch locationInView:self];if(!fit.contains(p.x,p.y))return -1;double x=designX(fit,p.x),y=designY(fit,p.y);for(auto it=_sprites.rbegin();it!=_sprites.rend();++it){auto s=*it;PCChoiceImage *entry=_images[@(s.ordinal)];int px,py;if(!entry||!pcChoicePixel(s,x,y,entry.width,entry.height,px,py))continue;const auto *a=(const uint8_t *)entry.alpha.bytes;if(a&&a[size_t(py)*entry.width+px]>0)return s.ordinal;}return -1;}
-- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {_press.begin((int)[self hit:touches.anyObject]);[self setNeedsDisplay];}
-- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {_press.move((int)[self hit:touches.anyObject]);[self setNeedsDisplay];}
-- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {NSInteger ordinal=_press.end((int)[self hit:touches.anyObject]);[self setNeedsDisplay];if(ordinal>=0&&self.onSelect)self.onSelect(ordinal);}
-- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {_press.cancel();[self setNeedsDisplay];}
+- (NSInteger)hit:(UITouch *)touch {return [self hitPoint:[touch locationInView:self]];}
+- (NSInteger)hitPoint:(CGPoint)p {if(!_ready)return -1;auto fit=gameCanvas(self.bounds.size.width,self.bounds.size.height);if(!fit.contains(p.x,p.y))return -1;double x=designX(fit,p.x),y=designY(fit,p.y);for(auto it=_sprites.rbegin();it!=_sprites.rend();++it){auto s=*it;PCChoiceImage *entry=_images[@(s.ordinal)];int px,py;if(!entry||!pcChoicePixel(s,x,y,entry.width,entry.height,px,py))continue;const auto *a=(const uint8_t *)entry.alpha.bytes;if(a&&a[size_t(py)*entry.width+px]>0)return s.ordinal;}return -1;}
+- (void)mouseHoverAt:(CGPoint)p playSound:(BOOL)playSound {int h=(int)[self hitPoint:p];if(!_activeTouch&&_press.origin<0&&_press.highlighted!=h){_press.highlighted=h;if(playSound&&h>=0)WOHPostSystemSound(self,woh_ios::SystemSound::Choose);[self setNeedsDisplay];}}
+- (void)mouseLeave {if(_press.origin<0&&_press.highlighted>=0){_press.cancel();[self setNeedsDisplay];}}
+- (void)mouseClickAt:(CGPoint)p {NSInteger h=[self hitPoint:p];if(!_activeTouch&&h>=0&&self.onSelect){_press.cancel();[self setNeedsDisplay];self.onSelect(h);}}
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {if(_activeTouch||touches.count!=1||[event touchesForView:self].count>1){_activeTouch=nil;_press.cancel();[self setNeedsDisplay];return;}_activeTouch=touches.anyObject;_press.begin((int)[self hit:_activeTouch]);[self setNeedsDisplay];}
+- (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {if(!_activeTouch||![touches containsObject:_activeTouch])return;_press.move((int)[self hit:_activeTouch]);[self setNeedsDisplay];}
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {if(!_activeTouch||![touches containsObject:_activeTouch])return;UITouch *touch=_activeTouch;_activeTouch=nil;NSInteger ordinal=_press.end((int)[self hit:touch]);[self setNeedsDisplay];if(ordinal>=0&&self.onSelect)self.onSelect(ordinal);}
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {_activeTouch=nil;_press.cancel();[self setNeedsDisplay];}
 @end

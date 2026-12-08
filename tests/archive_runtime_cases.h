@@ -19,6 +19,24 @@ static void prepareArchive(Fixture& f,bool leaf12c=false) {
     mahoyo::shared::State common;common.generation=20;common.variables.resize(4096);common.flags.resize(16384);common.flags[10]=common.flags[11]=1;mahoyo::shared::write(f.root/"savedata/shared.whp",common);f.handle=woh_create(f.game.string().c_str());
 }
 static std::string archiveObject(const std::string& state){auto begin=state.find("\"archive\":");check(begin!=std::string::npos,"Archive snapshot field exists");begin+=10;return state.substr(begin,state.find(",\"modal\":",begin)-begin);}
+static void storyUnlockOverrideLifecycle() {
+    Fixture f(teatimeProgram(3));prepareArchive(f);
+    auto original=mahoyo::shared::read(f.root/"savedata/shared.whp");
+    check(original.has_value(),"story unlock fixture progress exists");
+    auto state=f.command("storyUnlock","1");check(boolean(state,"storyUnlock"),"title enables story override");
+    state=f.command("storyUnlock","invalid");check(boolean(state,"storyUnlock"),"invalid toggle does not change setting");
+    auto after=mahoyo::shared::read(f.root/"savedata/shared.whp");check(after&&after->flags==original->flags&&after->variables==original->variables&&after->generation==original->generation,"toggle does not edit shared progress");
+    state=f.command("archiveOpen");auto obj=archiveObject(state);auto gen=uint64_t(number(obj,"id"));
+    size_t unlocked=0;for(size_t pos=0;(pos=obj.find("\"unlocked\":true",pos))!=std::string::npos;++pos)++unlocked;
+    check(unlocked==73,"all 73 catalog rows selectable with override");
+    state=f.command("storyUnlock","0");check(boolean(state,"storyUnlock"),"override cannot change outside title");
+    state=f.command("archivePlay",(std::to_string(gen+1)+" 2").c_str());check(waiting(state,"archive"),"override retains stale action guard");
+    f.command("textSpeed","0");state=f.command("archivePlay",(std::to_string(gen)+" 2").c_str());check(waiting(state,"input")&&number(state,"z")==1002,"override launches previously locked chapter via bootstrap");
+    state=f.command("title");check(boolean(state,"storyUnlock"),"override survives title return");
+    state=f.command("storyUnlock","0");check(!boolean(state,"storyUnlock"),"title disables story override");
+    state=f.command("archiveOpen");check(archiveObject(state).find("\"id\":2,\"group\":1,\"unlocked\":false")!=std::string::npos,"disabling restores real chapter gates");
+    after=mahoyo::shared::read(f.root/"savedata/shared.whp");check(after&&after->flags==original->flags,"override never marks game flags as cleared or read");f.passed=true;
+}
 static void nativeArchiveLifecycle() {
     {
         Fixture f(teatimeProgram(3));prepareArchive(f);auto state=f.command("archiveOpen");

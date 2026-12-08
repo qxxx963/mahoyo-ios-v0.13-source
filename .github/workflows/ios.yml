@@ -76,6 +76,8 @@ jobs:
           /tmp/woh-teatime
           clang++ -std=c++17 -O2 ios/PCMenuLayoutTests.cpp -o /tmp/woh-pc-menu
           /tmp/woh-pc-menu
+          clang++ -std=c++17 -O2 ios/ToolsDrawerTests.cpp -o /tmp/woh-tools-drawer
+          /tmp/woh-tools-drawer
           clang++ -std=c++17 -O2 ios/PCMenuMotionTests.cpp -o /tmp/woh-pc-menu-motion
           /tmp/woh-pc-menu-motion
           clang++ -std=c++17 -O2 ios/PCSystemMenuTests.cpp -o /tmp/woh-pc-system-menu

@@ -1,8 +1,17 @@
 #pragma once
 #include <cstddef>
+#include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 namespace woh_ios {
+// PC backlog: 500 ms alpha tracks, e.g. 0x3d205/0x3db9c.
+// iOS composes the whole scrolling screen as a group, not native individual slots.
+inline constexpr double pcHistoryFadeMs=500.;
+inline double pcHistoryVisibility(double elapsed,bool exiting,double start=1.) {
+    double t=std::isfinite(elapsed)?std::clamp(elapsed/pcHistoryFadeMs,0.,1.):0.;
+    return exiting?std::clamp(start,0.,1.)*(1.-t):t;
+}
 // Mirror HistoryModel.java and the Runtime's historyGroupStart() predicate.
 struct HistoryRow {
     int index=-1;

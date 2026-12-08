@@ -85,6 +85,7 @@ static void Draw(View s,CTFontRef face,NSString *language,UIColor *fill,UIColor 
 // Each glyph holds both validated inverse masks. A partial decode never draws.
 @interface WOHBitmapGlyph : NSObject {
 @public CGImageRef fillMask,edgeMask;
+ uint32_t width,height;
 }
 @end
 @implementation WOHBitmapGlyph
@@ -110,18 +111,18 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
  [self clear];_bitmap.reset();_translatedOrUnknown=translated;
  if(assets)_bitmap=std::make_unique<woh_ios::bitmap_font::Store>([assets](const std::string& name){return assets->read(name,16*1024*1024);});
 }
-- (BOOL)drawBitmap:(View)text glyph:(const Glyph&)g font:(CGFloat)font context:(CGContextRef)ctx fill:(UIColor *)fill edge:(UIColor *)edge {
- if(!_bitmap)return NO;auto cp=woh_ios::bitmap_font::candidate(text,g.token.italic,!g.token.reading.value.empty());if(!cp)return NO;
- NSNumber *key=@(*cp);WOHBitmapGlyph *glyph=[_glyphMasks objectForKey:key];if(!glyph){auto m=_bitmap->glyph(*cp);if(!m)return NO;glyph=[WOHBitmapGlyph new];glyph->fillMask=GlyphMask(m->fill,m->w,m->h);glyph->edgeMask=GlyphMask(m->edge,m->w,m->h);if(!glyph->fillMask||!glyph->edgeMask)return NO;[_glyphMasks setObject:glyph forKey:key cost:m->fill.size()+m->edge.size()];}
+- (BOOL)drawBitmap:(View)text glyph:(const Glyph&)g locale:(woh_ios::bitmap_font::Locale)locale font:(CGFloat)font context:(CGContextRef)ctx fill:(UIColor *)fill edge:(UIColor *)edge {
+ if(!_bitmap)return NO;auto cp=woh_ios::bitmap_font::candidate(text,!g.token.reading.value.empty());if(!cp)return NO;
+ NSNumber *key=@(woh_ios::bitmap_font::glyphKey(locale,g.token.italic,*cp));WOHBitmapGlyph *glyph=[_glyphMasks objectForKey:key];if(!glyph){auto m=_bitmap->glyph(locale,g.token.italic,*cp);if(!m)return NO;glyph=[WOHBitmapGlyph new];glyph->width=m->w;glyph->height=m->h;glyph->fillMask=GlyphMask(m->fill,m->w,m->h);glyph->edgeMask=GlyphMask(m->edge,m->w,m->h);if(!glyph->fillMask||!glyph->edgeMask)return NO;[_glyphMasks setObject:glyph forKey:key cost:m->fill.size()+m->edge.size()];}
  // Deliberately retain the old CoreText advances. Cell alignment is an
  // experimental approximation, not a verified PC baseline/scale.
- CGRect r=CGRectMake(g.x+(g.width-font)/2,g.baseline-font*.85,font,font);
+ CGFloat bw=woh_ios::bitmap_font::drawWidth(glyph->width,glyph->height,font);CGRect r=CGRectMake(g.x+(g.width-bw)/2,g.baseline-font*.85,bw,font);
  if(edge)PaintGlyph(ctx,glyph->edgeMask,r,edge);PaintGlyph(ctx,glyph->fillMask,r,fill);return YES;
 }
 - (void)draw:(NSArray *)items language:(NSString *)language context:(CGContextRef)ctx textEdge:(BOOL)textEdge separateCursor:(BOOL)separateCursor cursorRect:(CGRect *)cursorRect cursorAlpha:(CGFloat *)cursorAlpha {
  if(cursorRect)*cursorRect=CGRectZero;if(cursorAlpha)*cursorAlpha=0;
  if(![language isKindOfClass:NSString.class]||!ValidLanguage(language))language=@"zh-Hans";
- BOOL bitmapEnabled=woh_ios::bitmap_font::enabled([NSUserDefaults.standardUserDefaults boolForKey:@"woh.experimentalBitmapFont"],_translatedOrUnknown,CustomFaces[language]!=nil,[language isEqual:@"zh-Hans"]);
+ auto bitmapLocale=woh_ios::bitmap_font::locale(language.UTF8String);BOOL bitmapEnabled=bitmapLocale&&woh_ios::bitmap_font::enabled([NSUserDefaults.standardUserDefaults boolForKey:@"woh.experimentalBitmapFont"],_translatedOrUnknown,CustomFaces[language]!=nil,*bitmapLocale);
  for(id raw in items){if(![raw isKindOfClass:NSDictionary.class])continue;NSDictionary *d=raw;NSString *s=[d[@"text"] isKindOfClass:NSString.class]?d[@"text"]:@"";if(!s.length)continue;
   CGFloat font=std::clamp(Number(d,@"fontSize",52),12.,512.),w=std::clamp(Number(d,@"w",1320),1.,7680.),h=std::clamp(Number(d,@"h",840),1.,4320.),alpha=std::clamp(Number(d,@"alpha",1),0.,1.);alpha=woh_ios::knifeSlotAlpha(alpha);if(alpha<=0)continue;
   if(s.length>65536)throw std::runtime_error("Native text layout budget exceeded");
@@ -142,8 +143,8 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
   auto readOpacity=[&](int start){if(start>=active)return 1.;for(id value in readFades){if(![value isKindOfClass:NSDictionary.class])continue;NSDictionary *r=value;if(start>=Number(r,@"from",-1)&&start<Number(r,@"to",-1))return std::clamp(Number(r,@"alpha8",readBase*255),0.,255.)/255.;}return readBase;};
   for(const auto& g:lay.glyphs){auto slice=revealSlice(visible,g.start,g.characters,count(g.token.reading.value),nextAlpha8);if(slice.solid+slice.partial<=0)break;last=&g;if(g.baseline-offset<-font||g.baseline-offset>h+font)continue;CGFloat a=alpha*readOpacity(g.start);UIColor *fill=g.token.color<0?[fallback colorWithAlphaComponent:1]:Ink((uint32_t)g.token.color);UIColor *edge=textEdge?Ink(g.token.shadow):nil;int face=g.token.italic?1:0;
    auto text=prefix(g.token.base,slice.solid);auto rubyText=prefix(g.token.reading.value,slice.rubySolid);
-   if(slice.solid){beginSpan(a);if(!bitmapEnabled||slice.solid!=g.characters||![self drawBitmap:text glyph:g font:font context:ctx fill:fill edge:edge])Draw(text,p->faces[face],language,fill,edge,ctx,g.x,g.baseline);if(slice.rubySolid)Draw(rubyText,p->faces[2+face],language,fill,edge,ctx,g.rubyX,g.rubyY);}
-   if(slice.partial){beginSpan(a*slice.partialAlpha);auto next=scalarSlice(g.token.base,slice.solid,1);if(!bitmapEnabled||g.characters!=1||![self drawBitmap:next glyph:g font:font context:ctx fill:fill edge:edge])Draw(next,p->faces[face],language,fill,edge,ctx,g.x+Measure(text,p->faces[face],language),g.baseline);if(slice.rubyPartial)Draw(scalarSlice(g.token.reading.value,slice.rubySolid,slice.rubyPartial),p->faces[2+face],language,fill,edge,ctx,g.rubyX+Measure(rubyText,p->faces[2+face],language),g.rubyY);}
+   if(slice.solid){beginSpan(a);if(!bitmapEnabled||slice.solid!=g.characters||![self drawBitmap:text glyph:g locale:*bitmapLocale font:font context:ctx fill:fill edge:edge])Draw(text,p->faces[face],language,fill,edge,ctx,g.x,g.baseline);if(slice.rubySolid)Draw(rubyText,p->faces[2+face],language,fill,edge,ctx,g.rubyX,g.rubyY);}
+   if(slice.partial){beginSpan(a*slice.partialAlpha);auto next=scalarSlice(g.token.base,slice.solid,1);if(!bitmapEnabled||g.characters!=1||![self drawBitmap:next glyph:g locale:*bitmapLocale font:font context:ctx fill:fill edge:edge])Draw(next,p->faces[face],language,fill,edge,ctx,g.x+Measure(text,p->faces[face],language),g.baseline);if(slice.rubyPartial)Draw(scalarSlice(g.token.reading.value,slice.rubySolid,slice.rubyPartial),p->faces[2+face],language,fill,edge,ctx,g.rubyX+Measure(rubyText,p->faces[2+face],language),g.rubyY);}
   }
   endSpan();
   if(cursor&&last&&visible>=lay.characters){CGFloat x=last->x+last->width-font*.12,y=last->baseline-font*.48,cw=font*.70*([d[@"cursorPage"] boolValue]?60./45.:1.),ch=font*.70;

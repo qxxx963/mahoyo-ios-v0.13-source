@@ -1,4 +1,8 @@
 add_library(mahoyo_vm STATIC machine.cpp machine_state.cpp arithmetic_jit.cpp)
+option(WOH_EXECUTION_BITMAP_DIAGNOSTICS "Enable in-memory VM execution bitmap diagnostics (not read-skip)" OFF)
+if(WOH_EXECUTION_BITMAP_DIAGNOSTICS)
+    target_compile_definitions(mahoyo_vm PRIVATE WOH_EXECUTION_BITMAP_DIAGNOSTICS=1)
+endif()
 option(WOH_EXPERIMENTAL_JIT "Build opt-in ARM64 arithmetic JIT prototype" OFF)
 if(WOH_EXPERIMENTAL_JIT)
     target_compile_definitions(mahoyo_vm PUBLIC WOH_EXPERIMENTAL_JIT=1)

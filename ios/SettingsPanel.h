@@ -7,6 +7,7 @@ void WOHSaveSettings(NSDictionary<NSString *,NSNumber *> *values);
 @property(nonatomic,copy,nullable) WOHOriginalArtLoader originalArtLoader;
 @property(nonatomic,weak,nullable) SceneView *metalScene;
 @property(nonatomic) NSInteger languageIndex; // updated and persisted as edits occur
+- (BOOL)handleBackGesture;
 - (instancetype)initWithValues:(NSDictionary<NSString *,NSNumber *> *)values;
 @property(nonatomic,copy,nullable) void (^onChange)(NSDictionary<NSString *,NSNumber *> *values);
 @property(nonatomic,copy,nullable) void (^onFinish)(void);

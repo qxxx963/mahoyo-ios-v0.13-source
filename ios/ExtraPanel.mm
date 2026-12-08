@@ -1,6 +1,7 @@
 #import "ExtraPanel.h"
 #import "SceneView.h"
 #import "GameOverlay.h"
+#import "SystemSoundEvent.h"
 #include "ExtraFrontend.h"
 #include "CGViewer.h"
 #include "GameCanvas.h"
@@ -11,6 +12,9 @@ static NSDictionary *Dict(id x){return [x isKindOfClass:NSDictionary.class]?x:ni
 static NSArray *Rows(id x){return [x isKindOfClass:NSArray.class]?x:@[];}
 static NSString *Str(id x){return [x isKindOfClass:NSString.class]?x:@"";}
 static BOOL Num(id x){return [x isKindOfClass:NSNumber.class];}
+@interface ExtraPanel ()
+- (void)showArchiveShelf;
+@end
 @implementation ExtraPanel {
  __weak SceneView *_scene;
  NSDictionary *_model;
@@ -22,7 +26,7 @@ static BOOL Num(id x){return [x isKindOfClass:NSNumber.class];}
  UIView *_canvas;
  WOHGameOverlay *_listView; NSInteger _listPage; NSInteger _archiveGroup,_archivePage; int _archiveStory; NSUInteger _listGeneration; NSString *_listToken;
  NSString *_artToken;
- BOOL _fullCG,_modalCovered;
+ BOOL _fullCG,_modalCovered,_backGesturePending;
  NSString *_previewToken;
  WOHGameOverlay *_galleryGrid; NSInteger _galleryPage; NSUInteger _galleryGeneration; NSString *_galleryArtToken;
  NSCache<NSString *,UIImage *> *_images;
@@ -41,20 +45,66 @@ static BOOL Num(id x){return [x isKindOfClass:NSNumber.class];}
 - (void)layoutSubviews {[super layoutSubviews];auto r=woh_ios::gameCanvas(self.bounds.size.width,self.bounds.size.height);_canvas.frame=CGRectMake(r.x,r.y,r.w,r.h);_listView.frame=_canvas.bounds;_preview.frame=_canvas.bounds;_galleryGrid.frame=_canvas.bounds;if(_fullCG&&_cgImage)[self drawCG];}
 - (void)clearCG {++_cgRequest;[_cgTimer invalidate];_cgTimer=nil;_cgLoading=NO;_cgPanning=NO;_cgImage=nil;_cgPrevious=nil;_cgCurrent.image=nil;_cgOld.image=nil;_cgView=woh_ios::CGView{};_cgOldView=woh_ios::CGView{};_cgAlpha=1;[_scene clearPCMenuForOwner:_preview];}
 - (void)drawCG {
- if(!_fullCG||!_cgImage)return;WOHFrontendDraw d;d.solid({0,0,1920,1080},0,0,0);
- auto draw=[&](UIImage *im,const woh_ios::CGView &v,double a){woh_ios::CanvasRect dst,src;if(im&&v.visible(dst,src))return d.art(im,dst,src,{0,0,v.w,v.h},a);return false;};
- BOOL hasOld=_cgPrevious!=nil;BOOL ok=draw(_cgImage,_cgView,hasOld?1:_cgAlpha);if(hasOld){woh_ios::CanvasRect dst,src;if(_cgOldView.visible(dst,src)){for(auto bar:woh_ios::cgLetterbox(dst))d.solid(bar,0,0,0,1-_cgAlpha);ok=draw(_cgPrevious,_cgOldView,1-_cgAlpha)&&ok;}else ok=NO;}
- BOOL gpu=ok&&[_scene showFrontendSprites:d.sprites images:d.images style:@"fullCG" owner:_preview];if(!gpu)[_scene clearPCMenuForOwner:_preview];self.backgroundColor=gpu?UIColor.clearColor:UIColor.blackColor;_preview.backgroundColor=self.backgroundColor;_cgCurrent.hidden=gpu;_cgOldBackdrop.hidden=gpu||!hasOld;
+ if(!_fullCG||!_cgImage)return;
+ // Keep the entire CG and its letterbox on the same UIKit layer; never
+ // expose a stale asynchronous Metal drawable during a fade or variant change.
+ [_scene clearPCMenuForOwner:_preview];self.backgroundColor=UIColor.blackColor;_preview.backgroundColor=UIColor.blackColor;
+ BOOL hasOld=_cgPrevious!=nil;_cgCurrent.hidden=NO;_cgOldBackdrop.hidden=!hasOld;
  auto place=[&](UIImageView *iv,UIImage *im,const woh_ios::CGView &v,CGFloat a){auto r=v.rect();CGFloat sx=_preview.bounds.size.width/1920.,sy=_preview.bounds.size.height/1080.;iv.frame=CGRectMake(r.x*sx,r.y*sy,r.w*sx,r.h*sy);iv.image=im;iv.alpha=a;};
- if(gpu){_cgCurrent.image=nil;_cgOld.image=nil;}else{place(_cgCurrent,_cgImage,_cgView,hasOld?1:_cgAlpha);_cgOldBackdrop.frame=_preview.bounds;_cgOldBackdrop.alpha=1-_cgAlpha;place(_cgOld,_cgPrevious,_cgOldView,1);}
+ place(_cgCurrent,_cgImage,_cgView,hasOld?1:_cgAlpha);_cgOldBackdrop.frame=_preview.bounds;_cgOldBackdrop.alpha=1-_cgAlpha;place(_cgOld,_cgPrevious,_cgOldView,1);
 }
 - (void)animateCG {[_cgTimer invalidate];_cgStart=CACurrentMediaTime();_cgDuration=_cgPrevious?woh_ios::cgCrossSeconds:woh_ios::cgEnterSeconds;_cgAlpha=UIAccessibilityIsReduceMotionEnabled()?1:0;[self drawCG];if(_cgAlpha>=1){_cgPrevious=nil;_cgOld.image=nil;_cgTimer=nil;[self drawCG];return;}__weak ExtraPanel *weakSelf=self;_cgTimer=[NSTimer scheduledTimerWithTimeInterval:1./60. repeats:YES block:^(NSTimer *timer){ExtraPanel *s=weakSelf;if(!s||!s->_fullCG){[timer invalidate];return;}s->_cgAlpha=woh_ios::cgFade(CACurrentMediaTime()-s->_cgStart,s->_cgDuration);if(s->_cgAlpha>=1){[timer invalidate];s->_cgTimer=nil;s->_cgPrevious=nil;s->_cgOld.image=nil;}[s drawCG];}];}
-- (BOOL)cgReady {return _fullCG&&!_cgLoading&&_cgImage&&_cgAlpha>=1;}
+- (BOOL)cgReady {return _fullCG&&!_backGesturePending&&!_cgLoading&&_cgImage&&_cgAlpha>=1;}
 - (void)cgTap:(UITapGestureRecognizer *)gesture {if([self cgReady]&&gesture.state==UIGestureRecognizerStateRecognized)[self action:@"next"];}
-- (BOOL)closeFullCG {if(!_fullCG||self.hidden)return NO;[self action:@"back"];return YES;}
+- (BOOL)closeFullCG {
+ if(!_fullCG||self.hidden)return NO;if(_backGesturePending)return YES;
+ // While decoding, permit cancellation. During a visible crossfade, wait
+ // for its end to avoid abruptly replacing a partially blended image.
+ if(!_cgLoading&&_cgImage&&![self cgReady])return YES;
+ WOHPostSystemSound(self,woh_ios::SystemSound::Cancel);_backGesturePending=YES;++_cgRequest;[_cgTimer invalidate];_cgTimer=nil;
+ if(_cgLoading||!_cgImage||UIAccessibilityIsReduceMotionEnabled()){[self action:@"back"];return YES;}
+ _cgStart=CACurrentMediaTime();__weak ExtraPanel *weakSelf=self;
+ _cgTimer=[NSTimer scheduledTimerWithTimeInterval:1./60. repeats:YES block:^(NSTimer *timer){ExtraPanel *s=weakSelf;if(!s||!s->_fullCG||!s->_backGesturePending){[timer invalidate];return;}s->_cgAlpha=woh_ios::cgExitAlpha(CACurrentMediaTime()-s->_cgStart);[s drawCG];if(s->_cgAlpha<=0){[timer invalidate];s->_cgTimer=nil;[s action:@"back"];}}];return YES;
+}
+- (void)prioritizeBackGesture:(UIGestureRecognizer *)gesture {
+ for(UIGestureRecognizer *g in _preview.gestureRecognizers)if([g isKindOfClass:UITapGestureRecognizer.class])[g requireGestureRecognizerToFail:gesture];
+}
+- (BOOL)sceneArtReady {return !self.hidden&&(_fullCG?[self cgReady]:[_kind isEqual:@"gallery"]?[_galleryGrid originalArtReady]:[_listView acceptsMenuTouches]);}
+- (void)playGallerySceneEntrance {if([_kind isEqual:@"gallery"]&&!_fullCG)[_galleryGrid playEntrance];}
+- (void)playGallerySceneExit {if([_kind isEqual:@"gallery"]&&!_fullCG)[_galleryGrid playExitWithCompletion:nil];}
+- (void)finishSceneFade {_backGesturePending=NO;}
+- (BOOL)handleBackGesture {
+ if(self.hidden||!_kind.length||_modalCovered)return NO;
+ if(_backGesturePending)return YES;
+ if([_kind isEqual:@"gallery"]&&!_fullCG&&![_galleryGrid acceptsMenuTouches])return YES;
+ if(([_kind isEqual:@"archive"]||[_kind isEqual:@"musicRoom"])&&![_listView acceptsMenuTouches])return YES;
+ if(_fullCG)return [self closeFullCG];
+ if([@[@"archive",@"musicRoom",@"gallery"] containsObject:_kind])WOHPostSystemSound(self,woh_ios::SystemSound::Cancel);
+ BOOL rootArchive=[_kind isEqual:@"archive"]&&!woh_ios::archiveGroupValid((int)_archiveGroup);
+ if((rootArchive||[_kind isEqual:@"musicRoom"]||[_kind isEqual:@"gallery"])&&self.onExitToExtra){
+  _backGesturePending=YES;NSString *token=[_artToken copy];__weak ExtraPanel *weakSelf=self;
+  if(self.onExitToExtra(^{ExtraPanel *s=weakSelf;if(s&&[s->_artToken isEqual:token])[s action:@"back"];}))return YES;
+  _backGesturePending=NO;
+ }
+ if([_kind isEqual:@"archive"]){
+  if(woh_ios::archiveGroupValid((int)_archiveGroup)){_archiveGroup=-1;_archivePage=0;_archiveStory=0;[self showArchiveShelf];return YES;}
+  _backGesturePending=YES;NSString *token=[_artToken copy];__weak ExtraPanel *weakSelf=self;
+  [_listView playExitWithCompletion:^{ExtraPanel *s=weakSelf;if(!s||![s->_artToken isEqual:token])return;[s action:@"back"];}];return YES;
+ }
+ if([_kind isEqual:@"gallery"]){
+  if(_galleryGrid.hidden){_backGesturePending=YES;[self action:@"back"];return YES;}
+  _backGesturePending=YES;NSString *token=[_artToken copy];__weak ExtraPanel *weakSelf=self;
+  [_galleryGrid playExitWithCompletion:^{ExtraPanel *s=weakSelf;if(!s||![s->_artToken isEqual:token])return;[s action:@"back"];}];return YES;
+ }
+ if([_kind isEqual:@"musicRoom"]){
+  _backGesturePending=YES;NSString *token=[_artToken copy];__weak ExtraPanel *weakSelf=self;
+  [_listView playExitWithCompletion:^{ExtraPanel *s=weakSelf;if(!s||![s->_artToken isEqual:token])return;[s action:@"back"];}];return YES;
+ }
+ return NO;
+}
 - (void)cgReset:(UITapGestureRecognizer *)g {if([self cgReady]){_cgView.reset(_cgView.w,_cgView.h);[self drawCG];}}
 - (void)cgPinch:(UIPinchGestureRecognizer *)g {if(![self cgReady])return;CGPoint p=[g locationInView:_preview];auto b=_preview.bounds;if(b.size.width<=0||b.size.height<=0)return;_cgView.pinch(g.scale,p.x*1920/b.size.width,p.y*1080/b.size.height);g.scale=1;[self drawCG];}
-- (void)cgPan:(UIPanGestureRecognizer *)g {if(![self cgReady])return;auto b=_preview.bounds;if(b.size.width<=0||b.size.height<=0)return;if(g.state==UIGestureRecognizerStateBegan)_cgPanning=_cgView.zoomed();CGPoint p=[g translationInView:_preview];double x=p.x*1920/b.size.width,y=p.y*1080/b.size.height;if(_cgPanning){_cgView.drag(x,y);[g setTranslation:CGPointZero inView:_preview];[self drawCG];}else if(g.state==UIGestureRecognizerStateEnded){auto a=woh_ios::cgDragAction(x,y);if(a!=woh_ios::CGDragAction::None)[self action:a==woh_ios::CGDragAction::Back?@"back":a==woh_ios::CGDragAction::Previous?@"previous":@"next"];} }
+- (void)cgPan:(UIPanGestureRecognizer *)g {if(![self cgReady])return;auto b=_preview.bounds;if(b.size.width<=0||b.size.height<=0)return;if(g.state==UIGestureRecognizerStateBegan)_cgPanning=_cgView.zoomed();CGPoint p=[g translationInView:_preview];double x=p.x*1920/b.size.width,y=p.y*1080/b.size.height;if(_cgPanning){_cgView.drag(x,y);[g setTranslation:CGPointZero inView:_preview];[self drawCG];}else if(g.state==UIGestureRecognizerStateEnded){auto a=woh_ios::cgDragAction(x,y);if(a==woh_ios::CGDragAction::Back)[self closeFullCG];else if(a!=woh_ios::CGDragAction::None)[self action:a==woh_ios::CGDragAction::Previous?@"previous":@"next"];} }
 
 - (void)send:(NSString *)type payload:(NSString *)payload {if(payload.length&&self.onAction)self.onAction(type,payload);}
 - (void)action:(NSString *)name {
@@ -71,7 +121,7 @@ static BOOL Num(id x){return [x isKindOfClass:NSNumber.class];}
  if(![_galleryArtToken isEqual:token]){_galleryArtToken=token;[_galleryGrid configureOriginalArt:@"gallery" loader:^(NSString *name,void (^completion)(UIImage *)){ExtraPanel *s=weakSelf;if(!s){completion(nil);return;}[s->_scene loadExtraImage:name language:lang crop:CGRectZero maxSize:1920 completion:completion];}];[_galleryGrid playEntrance];}
  NSMutableDictionary *byID=[NSMutableDictionary new];for(id obj in _rows){NSDictionary *row=Dict(obj);if(Num(row[@"id"]))byID[row[@"id"]]=row;}
  NSMutableArray<NSMutableDictionary *> *items=[NSMutableArray new];NSMutableArray<NSArray *> *requests=[NSMutableArray new];
- for(int i=0;i<woh_ios::galleryCellsOnPage((int)page);++i){int gid=woh_ios::galleryIdAt((int)page,i);NSDictionary *row=byID[@(gid)];if(!row)continue;BOOL unlocked=[row[@"count"] intValue]>0;auto r=woh_ios::galleryCardRect(i);NSMutableDictionary *item=[WOHMenuItem([NSString stringWithFormat:@"g%d",gid],unlocked?@"读取中":@"未解锁",CGRectMake(r.x,r.y,r.w,r.h),YES) mutableCopy];item[@"cg"]=@YES;item[@"locked"]=@(!unlocked);item[@"focus"]=@(focus==gid);NSUInteger position=items.count;[items addObject:item];
+ for(int i=0;i<woh_ios::galleryCellsOnPage((int)page);++i){int gid=woh_ios::galleryIdAt((int)page,i);NSDictionary *row=byID[@(gid)];if(!row)continue;BOOL unlocked=[row[@"count"] intValue]>0;auto r=woh_ios::galleryCardRect(i);NSMutableDictionary *item=[WOHMenuItem([NSString stringWithFormat:@"g%d",gid],unlocked?@"读取中":@"未解锁",CGRectMake(r.x,r.y,r.w,r.h),YES) mutableCopy];item[@"cg"]=@YES;item[@"galleryCell"]=@(i);item[@"locked"]=@(!unlocked);item[@"focus"]=@(focus==gid);NSUInteger position=items.count;[items addObject:item];
   if(unlocked){NSString *name=Str(row[@"preview"]);if(!woh_ios::extraResource(name.UTF8String))continue;NSString *cacheKey=[NSString stringWithFormat:@"%@/%@/gallery/%@",_epoch,_language,name];UIImage *cached=[_images objectForKey:cacheKey];if(cached)item[@"thumbnail"]=cached;else [requests addObject:@[@(position),name,cacheKey]];}
  }
  auto pageRect=[](woh_ios::CanvasRect r){return CGRectMake(r.x,r.y,r.w,r.h);};
@@ -79,7 +129,7 @@ static BOOL Num(id x){return [x isKindOfClass:NSNumber.class];}
  for(int i=0;i<woh_ios::galleryPageCount;++i){NSMutableDictionary *item=[WOHMenuItem([NSString stringWithFormat:@"p%d",i],[NSString stringWithFormat:@"%d",i+1],pageRect(woh_ios::galleryPageRect(i)),YES) mutableCopy];item[@"cgPage"]=@(i);item[@"current"]=@(i==page);[items addObject:item];}
  [items addObject:[WOHMenuItem(@"next",@"›",pageRect(woh_ios::galleryPageArrowRect(true)),YES) mutableCopy]];[items addObject:[WOHMenuItem(@"back",@"返回",pageRect(woh_ios::galleryBackRect()),YES) mutableCopy]];
  _galleryGrid.items=items;
- _galleryGrid.onSelect=^(NSString *key){ExtraPanel *s=weakSelf;if(!s||s->_galleryGeneration!=generation||s->_galleryGrid.hidden)return;if([key isEqual:@"back"]){[s->_galleryGrid playExitWithCompletion:^{if([s->_artToken isEqual:token]&&!s->_fullCG)[s action:@"back"];}];return;}if([key isEqual:@"prev"]||[key isEqual:@"next"]){[s showGalleryPage:woh_ios::galleryWrapPage((int)page+([key isEqual:@"next"]?1:-1))];return;}if([key hasPrefix:@"p"]){[s showGalleryPage:[[key substringFromIndex:1] integerValue]];return;}if([key hasPrefix:@"g"]){int gid=[[key substringFromIndex:1] intValue];NSDictionary *row=byID[@(gid)];if(!row)return;BOOL unlocked=[row[@"count"] intValue]>0;if(gid==focus&&!unlocked)return;auto payload=woh_ios::extraPayload([s->_model[@"id"] unsignedLongLongValue],woh_ios::galleryCanOpen((int)page,focus,gid,unlocked)?"select":"focus",gid);if(!payload.empty())[s send:@"galleryAction" payload:[NSString stringWithUTF8String:payload.c_str()]];}};
+ _galleryGrid.onSelect=^(NSString *key){ExtraPanel *s=weakSelf;if(!s||s->_galleryGeneration!=generation||s->_galleryGrid.hidden)return;if([key isEqual:@"back"]){[s handleBackGesture];return;}if([key isEqual:@"prev"]||[key isEqual:@"next"]){[s showGalleryPage:woh_ios::galleryWrapPage((int)page+([key isEqual:@"next"]?1:-1))];return;}if([key hasPrefix:@"p"]){[s showGalleryPage:[[key substringFromIndex:1] integerValue]];return;}if([key hasPrefix:@"g"]){int gid=[[key substringFromIndex:1] intValue];NSDictionary *row=byID[@(gid)];if(!row)return;BOOL unlocked=[row[@"count"] intValue]>0;if(gid==focus&&!unlocked)return;auto payload=woh_ios::extraPayload([s->_model[@"id"] unsignedLongLongValue],woh_ios::galleryCanOpen((int)page,focus,gid,unlocked)?"select":"focus",gid);if(!payload.empty())[s send:@"galleryAction" payload:[NSString stringWithUTF8String:payload.c_str()]];}};
  for(NSArray *request in requests){NSUInteger cell=[request[0] unsignedIntegerValue];NSString *name=request[1],*cacheKey=request[2];
   void (^received)(UIImage *)=^(UIImage *image){ExtraPanel *s=weakSelf;if(!s||!image||s->_galleryGeneration!=generation||s->_galleryGrid.hidden||![s->_artToken isEqual:token])return;[s->_images setObject:image forKey:cacheKey cost:(NSUInteger)(image.size.width*image.size.height*4)];items[cell][@"thumbnail"]=image;s->_galleryGrid.items=items;};
   [self->_scene loadExtraImage:[@"th_" stringByAppendingString:name] language:lang crop:CGRectZero maxSize:360 completion:^(UIImage *image){ExtraPanel *s=weakSelf;if(!s||s->_galleryGeneration!=generation||s->_galleryGrid.hidden)return;if(image)received(image);else [s->_scene loadExtraImage:name language:lang crop:CGRectZero maxSize:360 completion:received];}];
@@ -116,7 +166,7 @@ static BOOL Num(id x){return [x isKindOfClass:NSNumber.class];}
  // Only decode the selected scene preview and chapter title, not a thumbnail per row.
  NSMutableDictionary<NSString *,NSMutableArray<NSNumber *> *> *pending=[NSMutableDictionary new];
  for(NSArray *req in requests){NSUInteger pos=[req[0] unsignedIntegerValue];NSString *name=req[1];if(!woh_ios::extraResource(name.UTF8String))continue;NSString *cacheKey=[NSString stringWithFormat:@"%@/archive/%@/%@",token,req[2],name];UIImage *cached=[_images objectForKey:cacheKey];if(cached){items[pos][@"thumbnail"]=cached;continue;}if(!pending[cacheKey])pending[cacheKey]=[NSMutableArray new];[pending[cacheKey] addObject:@(pos)];}
- _listView.items=items;_listView.onAdjust=^(NSString *key,double value){ExtraPanel *s=weakSelf;if(!s||s->_listGeneration!=generation||s->_listView.hidden||![key isEqual:@"archiveScroll"])return;NSInteger page=woh_ios::archiveClampPage(openCount,(int)value);if(page!=s->_archivePage){s->_archivePage=page;[s showArchiveShelf];}};_listView.onSelect=^(NSString *key){ExtraPanel *s=weakSelf;if(!s||s->_listGeneration!=generation||s->_listView.hidden||![s->_artToken isEqual:token])return;if([key isEqual:@"back"]){[s->_listView playExitWithCompletion:^{if([s->_artToken isEqual:token])[s action:@"back"];}];return;}
+ _listView.items=items;_listView.onAdjust=^(NSString *key,double value){ExtraPanel *s=weakSelf;if(!s||s->_listGeneration!=generation||s->_listView.hidden||![key isEqual:@"archiveScroll"])return;NSInteger page=woh_ios::archiveClampPage(openCount,(int)value);if(page!=s->_archivePage){s->_archivePage=page;[s showArchiveShelf];}};_listView.onSelect=^(NSString *key){ExtraPanel *s=weakSelf;if(!s||s->_listGeneration!=generation||s->_listView.hidden||![s->_artToken isEqual:token])return;if([key isEqual:@"back"]){[s handleBackGesture];return;}
   if([key hasPrefix:@"book"]){int g=[[key substringFromIndex:4] intValue];if(!woh_ios::archiveGroupValid(g))return;s->_archiveGroup=g;s->_archivePage=0;s->_archiveStory=0;[s showArchiveShelf];return;}
   if([key isEqual:@"closeGroup"]){s->_archiveGroup=-1;s->_archivePage=0;s->_archiveStory=0;[s showArchiveShelf];return;}
   if([key isEqual:@"prevGroupPage"]||[key isEqual:@"nextGroupPage"]){s->_archivePage+=([key isEqual:@"nextGroupPage"]?1:-1);[s showArchiveShelf];return;}
@@ -154,15 +204,15 @@ static BOOL Num(id x){return [x isKindOfClass:NSNumber.class];}
  [items addObject:[WOHMenuItem(@"prevPage",@"‹",CGRectMake(90,975,170,80),page>0&&ready) mutableCopy]];NSMutableDictionary *index=[WOHMenuItem(@"pageInfo",[NSString stringWithFormat:@"%ld / %ld",(long)page+1,(long)pages],CGRectMake(280,975,220,80),NO) mutableCopy];index[@"viewPage"]=@(page);index[@"current"]=@YES;[items addObject:index];[items addObject:[WOHMenuItem(@"nextPage",@"›",CGRectMake(520,975,170,80),page+1<pages&&ready) mutableCopy]];[items addObject:[WOHMenuItem(@"back",@"Back",CGRectMake(1590,975,260,80),ready) mutableCopy]];
  }
  }
- _listView.items=items;_listView.onSelect=^(NSString *key){ExtraPanel *s=weakSelf;if(!s||s->_listGeneration!=generation||s->_listView.hidden)return;if(music&&[key hasPrefix:@"musicPage"]){NSInteger target=[[key substringFromIndex:9] integerValue];if(target>=0&&target<woh_ios::musicPageCount&&target!=page)[s showListPage:target];return;}if([key isEqual:@"prevPage"]||[key isEqual:@"nextPage"]){NSInteger target=page+([key isEqual:@"nextPage"]?1:-1);[s showListPage:music?woh_ios::musicWrapPage((int)target):target];return;}if([key isEqual:@"back"]&&!modal){[s->_listView playExitWithCompletion:^{if([s->_artToken isEqual:token])[s action:@"back"];}];return;}if([key isEqual:@"slot"]){if(s.onSave)s.onSave();return;}if([key hasPrefix:@"row"]){int r=[[key substringFromIndex:3] intValue];uint64_t idValue=[s->_model[@"id"] unsignedLongLongValue];if(music){auto p=woh_ios::extraPayload(idValue,"play",r);if(!p.empty())[s send:@"musicAction" payload:[NSString stringWithUTF8String:p.c_str()]];}else if(archive&&r>=1&&r<=73)[s send:@"archivePlay" payload:[NSString stringWithFormat:@"%llu %d",(unsigned long long)idValue,r]];return;}[s action:key];};
+ _listView.items=items;_listView.onSelect=^(NSString *key){ExtraPanel *s=weakSelf;if(!s||s->_listGeneration!=generation||s->_listView.hidden)return;if(music&&[key hasPrefix:@"musicPage"]){NSInteger target=[[key substringFromIndex:9] integerValue];if(target>=0&&target<woh_ios::musicPageCount&&target!=page)[s showListPage:target];return;}if([key isEqual:@"prevPage"]||[key isEqual:@"nextPage"]){NSInteger target=page+([key isEqual:@"nextPage"]?1:-1);[s showListPage:music?woh_ios::musicWrapPage((int)target):target];return;}if([key isEqual:@"back"]&&!modal){[s handleBackGesture];return;}if([key isEqual:@"slot"]){if(s.onSave)s.onSave();return;}if([key hasPrefix:@"row"]){int r=[[key substringFromIndex:3] intValue];uint64_t idValue=[s->_model[@"id"] unsignedLongLongValue];if(music){auto p=woh_ios::extraPayload(idValue,"play",r);if(!p.empty())[s send:@"musicAction" payload:[NSString stringWithUTF8String:p.c_str()]];}else if(archive&&r>=1&&r<=73)[s send:@"archivePlay" payload:[NSString stringWithFormat:@"%llu %d",(unsigned long long)idValue,r]];return;}[s action:key];};
  for(NSArray *request in requests){NSUInteger pos=[request[0] unsignedIntegerValue];NSString *name=request[1],*cache=request[3];[_scene loadExtraImage:name language:lang crop:[request[2] CGRectValue] maxSize:music?528:240 completion:^(UIImage *image){ExtraPanel *s=weakSelf;if(!s||!image||![s->_artToken isEqual:token])return;[s->_images setObject:image forKey:cache cost:(NSUInteger)(image.size.width*image.size.height*4)];if(s->_listGeneration!=generation||s->_listView.hidden)return;items[pos][@"thumbnail"]=image;s->_listView.items=items;}];}
 }
 - (void)setModalCovered:(BOOL)covered {_modalCovered=covered;if([_kind isEqual:@"modal"]){_listView.hidden=covered;if(!covered)[_listView setNeedsDisplay];}}
 - (void)update:(NSDictionary *)state {
  NSString *kind=nil;NSDictionary *model=nil;for(NSString *key in @[@"gallery",@"musicRoom",@"archive",@"modal"]){NSDictionary *candidate=Dict(state[key]);if(candidate&&Num(candidate[@"id"])&&[candidate[@"id"] unsignedLongLongValue]>0){kind=key;model=candidate;break;}}
  NSString *language=Str(state[@"language"]),*epoch=Str(state[@"runtimeEpoch"]);
- if(!model){if(self.hidden&&!_model)return;[self clearCG];++_galleryGeneration;++_listGeneration;_galleryGrid.hidden=YES;_galleryGrid.items=@[];_galleryArtToken=nil;[_galleryGrid configureOriginalArt:nil loader:nil];_listView.hidden=YES;_listView.items=@[];_listToken=nil;[_listView configureOriginalArt:nil loader:nil];self.hidden=YES;_fullCG=NO;_artToken=nil;_model=nil;_kind=nil;_rows=@[];_previewToken=nil;_preview.image=nil;[_images removeAllObjects];return;}
- NSInteger priorMusicRow=[_model[@"row"] integerValue];BOOL wasFullCG=_fullCG;BOOL changed=![_kind isEqual:kind]||![_model[@"id"] isEqual:model[@"id"]]||![_epoch isEqual:epoch]||![_language isEqual:language];if(!changed&&[_model isEqual:model])return;
+ if(!model){_backGesturePending=NO;if(self.hidden&&!_model)return;[self clearCG];++_galleryGeneration;++_listGeneration;_galleryGrid.hidden=YES;_galleryGrid.items=@[];_galleryArtToken=nil;[_galleryGrid configureOriginalArt:nil loader:nil];_listView.hidden=YES;_listView.items=@[];_listToken=nil;[_listView configureOriginalArt:nil loader:nil];self.hidden=YES;_fullCG=NO;_artToken=nil;_model=nil;_kind=nil;_rows=@[];_previewToken=nil;_preview.image=nil;[_images removeAllObjects];return;}
+ NSInteger priorMusicRow=[_model[@"row"] integerValue];BOOL wasFullCG=_fullCG;BOOL changed=![_kind isEqual:kind]||![_model[@"id"] isEqual:model[@"id"]]||![_epoch isEqual:epoch]||![_language isEqual:language];BOOL modelChanged=![_model isEqual:model];if(changed||(wasFullCG&&[model[@"group"] intValue]<0))_backGesturePending=NO;if(!changed&&!modelChanged)return;
  if(changed){[self clearCG];[_images removeAllObjects];_previewToken=nil;_preview.image=nil;_galleryPage=0;_galleryArtToken=nil;_listPage=0;_listToken=nil;_archiveGroup=-1;_archivePage=0;_archiveStory=0;}
  _kind=[kind copy];_model=model;_language=[language copy];_listView.textLanguage=_galleryGrid.textLanguage=language;_epoch=[epoch copy];_artToken=[NSString stringWithFormat:@"%@/%@/%@/%@",epoch,language,kind,model[@"id"]];self.hidden=NO;_fullCG=[kind isEqual:@"gallery"]&&[model[@"group"] intValue]>=0;BOOL list=![_kind isEqual:@"gallery"];_listView.hidden=!list||(_modalCovered&&[kind isEqual:@"modal"]);_galleryGrid.hidden=list||_fullCG;_preview.hidden=!_fullCG;++_galleryGeneration;++_listGeneration;
  if(!_fullCG){[self clearCG];self.backgroundColor=UIColor.clearColor;}

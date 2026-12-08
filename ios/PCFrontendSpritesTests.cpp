@@ -4,7 +4,7 @@
 #include <iostream>
 using namespace woh_ios;
 static bool near(double a,double b){return std::abs(a-b)<1e-7;}
-int main(){for(int row:{0,1,2,4}){auto b=configAudioSliderRect(row),hit=configAudioHitRect(row);for(int i=0;i<=100;++i){auto f=configTextSlider(b,i,0,100);assert(near(configTextSliderValue(b,f.knob.x+32,0,100),i));assert(f.knob.y>=hit.y&&f.knob.y+64<=hit.y+hit.h);}}
+int main(){for(int row:{0,1,2,3,4}){auto b=configAudioSliderRect(row),hit=configAudioHitRect(row);for(int i=0;i<=100;++i){auto f=configTextSlider(b,i,0,100);assert(near(configTextSliderValue(b,f.knob.x+32,0,100),i));assert(f.knob.y>=hit.y&&f.knob.y+64<=hit.y+hit.h);}}
  {using namespace woh_ios;auto b=configTextSliderRect(0);for(int i=0;i<=100;++i){auto f=configTextSlider(b,i,0,100);assert(std::abs(configTextSliderValue(b,f.knob.x+32,0,100)-i)<1e-8);}assert(configTextSliderValue(b,0,0,100)==0&&configTextSliderValue(b,1920,0,100)==100);}
 
  for(int i=0;i<15;++i){auto c=knifeVoiceCard(i),p=knifeVoicePortrait(i);assert(c.x>=0&&c.y>=0&&c.x+c.w<=1920&&c.y+c.h<=898&&pcMenuCropFits(p,840,648));CanvasRect b{c.x+104,c.y,320,110};for(int v=0;v<=100;++v){auto g=frontendSlider(b,v,0,100);assert(near(frontendSliderValue(b,g.knob.x+g.knob.w/2,0,100),v));assert(g.knob.x>=b.x-1e-7&&g.knob.x+g.knob.w<=b.x+b.w+1e-7);}}

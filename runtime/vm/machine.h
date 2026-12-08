@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "execution_bitmap.h"
 
 namespace mahoyo::vm {
 enum class Flow { Continue, Yield, Halt };
@@ -20,6 +21,8 @@ public:
     virtual void trace(const Machine&, uint32_t) {}
     virtual void diagnostic(const std::string&) {}
     virtual void variableChanged(size_t, int32_t, bool) {}
+    virtual void completedInstruction(const std::string&, uint32_t, uint32_t, uint32_t) {}
+    virtual bool trackCompletedInstructions() const {return false;}
 };
 
 class Error : public std::runtime_error { using std::runtime_error::runtime_error; };
@@ -29,6 +32,12 @@ public:
     void start(const std::string& module, uint32_t entryOffset = 0);
     Flow run(size_t instructionBudget = 20000);
     void resume();
+    // Optional diagnostics; no effect on navigation, save data or read-skip.
+    void enableExecutionBitmap(bool enabled);
+    bool executionBitmapEnabled() const {return bitmapEnabled_;}
+    const ExecutionBitmap& executionBitmap() const {return executionBitmap_;}
+    bool executionBitmapPending() const {return pendingBitmap_.length!=0;}
+    size_t executionBitmapDropped() const {return bitmapDropped_;}
     int32_t pop();
     void push(int32_t value);
     int32_t peek(size_t depth = 0) const;
@@ -49,6 +58,7 @@ public:
     uint32_t modulePc() const;
     bool sameExecutionPoint(const Machine& other) const;
     const std::string& moduleName() const;
+    const std::string& moduleIdentity() const;
     uint32_t sourceLine() const { return sourceLine_; }
     const std::string& debugMessage() const { return debugMessage_; }
     Flow flow() const { return flow_; }
@@ -63,7 +73,7 @@ public:
     void rebindModuleStrings(const std::map<std::string,size_t>& immutablePrefixes);
 
 private:
-    struct Module { std::string name; uint32_t begin, end, code; };
+    struct Module { std::string name; uint32_t begin, end, code; std::string identity; };
     struct Frame { uint32_t pc, module, localTop; bool unload; size_t moduleCount; };
     struct Scope { size_t stackSize; uint32_t localTop; };
     struct Export { uint32_t module, offset; };
@@ -81,6 +91,15 @@ private:
     bool returnValueValid_ = false;
     std::string functionName_, debugMessage_;
     Flow flow_ = Flow::Halt;
+    struct BitmapSpan {std::string module, identity; uint32_t bits=0,start=0,length=0;};
+    bool bitmapEnabled_ = false, captureOperands_ = false;
+    uint32_t operandBytes_ = 0;
+    BitmapSpan pendingBitmap_;
+    ExecutionBitmap executionBitmap_;
+    size_t bitmapDropped_=0;
+    void resetExecutionBitmap();
+    void identify(Module& module);
+    void commitBitmap(const BitmapSpan& span) noexcept;
     uint32_t load(const std::string& name, bool references);
     Flow execute(uint32_t opcode);
     void returnFromCall();

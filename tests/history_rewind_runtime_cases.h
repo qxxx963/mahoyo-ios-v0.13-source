@@ -46,5 +46,20 @@ static void replayFailureDoesNotPersistProgress(){
     auto failed=f.command("historyRewind",select(h,0).c_str());check(failed.find("Unable to restore this history scene.")!=std::string::npos&&visibleLayers(failed)==layers&&historyAudio(failed)==audio,"diverged replay leaves original runtime intact");
     std::ifstream afterFile(common,std::ios::binary);std::string after{std::istreambuf_iterator<char>(afterFile),{}};check(before==after,"isolated replay cannot mutate shared progress even on failure");f.passed=true;
 }
-static void run(){retroactiveSaveAndVisualState();invalidRequestsRemainAtomic();trimmedHistoryAndDuplicateLines();replayFailureDoesNotPersistProgress();}
+static void readingPanelStep(){
+    Fixture f(story(),true,"","",loops());f.command("textSpeed","0");auto first=f.firstComplete();
+    check(first.find("\"canReadingRewind\":false")!=std::string::npos,"first group cannot rewind");
+    auto second=f.command("advance");auto third=f.command("advance");
+    check(third.find("\"canReadingRewind\":true")!=std::string::npos,"stable third group enables reading rewind");
+    auto paused=f.command("pause");check(paused.find("\"canReadingRewind\":false")!=std::string::npos,"paused rewind is disabled");f.command("resume");
+    auto invalid=f.command("readingRewind","0");check(visibleText(invalid)==visibleText(third)&&visibleLayers(invalid)==visibleLayers(third),"stale reading rewind preserves scene");
+    auto back=f.command("readingRewind",historyTokenValue(third,"historyRevision").c_str());
+    check(back.find("\"scene\":\"play\"")!=std::string::npos&&visibleText(back)==visibleText(second)&&visibleLayers(back)==visibleLayers(second),"direct step restores previous group");
+    back=f.command("readingRewind",historyTokenValue(back,"historyRevision").c_str());
+    check(visibleText(back)==visibleText(first)&&visibleLayers(back)==visibleLayers(first)&&back.find("\"canReadingRewind\":false")!=std::string::npos,"repeated manual steps stop at first group");
+    auto resumed=f.command("advance");check(resumed.find("\"canReadSkip\":true")!=std::string::npos,"rewind preserves session read points");
+    check(visibleText(resumed)==visibleText(second)&&visibleLayers(resumed)==visibleLayers(second),"story continues at restored execution point");
+    auto h=f.command("history");auto bad=f.command("readingRewind",historyTokenValue(h,"historyRevision").c_str());check(bad.find("\"scene\":\"history\"")!=std::string::npos,"direct rewind cannot escape history modal");f.passed=true;
+}
+static void run(){readingPanelStep();retroactiveSaveAndVisualState();invalidRequestsRemainAtomic();trimmedHistoryAndDuplicateLines();replayFailureDoesNotPersistProgress();}
 }

@@ -6,4 +6,7 @@
 @property(nonatomic,copy) void (^onError)(NSString *message);
 - (void)showChoice:(NSDictionary *)choice language:(NSString *)language scene:(SceneView *)scene;
 - (void)clearChoice;
+- (void)mouseClickAt:(CGPoint)point;
+- (void)mouseHoverAt:(CGPoint)point playSound:(BOOL)playSound;
+- (void)mouseLeave;
 @end

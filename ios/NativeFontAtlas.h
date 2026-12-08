@@ -4,7 +4,7 @@
 #include <cstring>
 #include <vector>
 namespace woh_ios::font_index {
-// The reference PC FONT_zc pages use MZP kind 1/depth 1, with TIM2-style
+// The reference PC FONT_ja/en/zc/zt pages use MZP kind 1/depth 1, with TIM2-style
 // 8-entry palette group swizzling. Ordinary artwork keeps its old decoder.
 // Normalize a private copy of the font palette, never the user's archive.
 inline mahoyo::assets::Image decodeFontAtlas(std::vector<uint8_t> data){

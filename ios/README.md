@@ -1,4 +1,4 @@
-# Mahoyo iOS v0.33 Stage 28 / Build 359
+# Mahoyo iOS v0.33 Stage 28 / Build 365
 
 - [当前构建及使用说明](../IOS-START-HERE.md)
 - [最新版本说明](../V033-STAGE28.md)

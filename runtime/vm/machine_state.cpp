@@ -53,7 +53,7 @@ void Machine::loadState(const std::vector<uint8_t>& bytes) {
     if(t.locals_.size()!=65536||t.strings_.size()!=4096||t.scratch_.size()!=65536||t.stackCells_.size()!=1024||t.variables_.size()!=1280||t.globals_.size()!=4096||t.flags_.size()!=2048||t.globalFlags_.size()!=16384||t.localTop_>65536)throw Error("Invalid VM save memory geometry");
     auto count=r.u32();if(count>64)throw Error("Invalid VM saved module count");
     for(uint32_t i=0;i<count;++i){Module m;m.name=r.text(256);m.begin=r.u32();m.end=r.u32();m.code=r.u32();
-        if(m.begin>=m.code||m.code>=m.end||m.end>t.arena_.size()||(i&&m.begin<t.modules_.back().end))throw Error("Invalid VM saved module bounds");t.modules_.push_back(m);}
+        if(m.begin>=m.code||m.code>=m.end||m.end>t.arena_.size()||(i&&m.begin<t.modules_.back().end))throw Error("Invalid VM saved module bounds");t.identify(m);t.modules_.push_back(m);}
     if(t.modules_.empty()||t.currentModule_>=count)throw Error("Invalid VM saved current module");
     if(t.pc_<t.modules_[t.currentModule_].code||t.pc_>t.modules_[t.currentModule_].end)throw Error("Invalid VM saved PC");
     count=r.u32();if(count>5461)throw Error("Invalid VM saved frame count");
@@ -68,5 +68,6 @@ void Machine::loadState(const std::vector<uint8_t>& bytes) {
 #define SWAP_STATE(name) std::swap(name,t.name)
     SWAP_STATE(arena_);SWAP_STATE(locals_);SWAP_STATE(strings_);SWAP_STATE(scratch_);SWAP_STATE(stack_);SWAP_STATE(stackCells_);SWAP_STATE(variables_);SWAP_STATE(globals_);SWAP_STATE(flags_);SWAP_STATE(globalFlags_);SWAP_STATE(modules_);SWAP_STATE(frames_);SWAP_STATE(scopes_);SWAP_STATE(exports_);SWAP_STATE(pc_);SWAP_STATE(currentModule_);SWAP_STATE(localTop_);SWAP_STATE(sourceLine_);SWAP_STATE(instructions_);SWAP_STATE(returnValue_);SWAP_STATE(returnValueValid_);SWAP_STATE(functionName_);SWAP_STATE(debugMessage_);SWAP_STATE(flow_);
 #undef SWAP_STATE
+    resetExecutionBitmap(); // observation is not persisted; do not invent pre-load history
 }
 } // namespace mahoyo::vm

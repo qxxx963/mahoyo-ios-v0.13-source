@@ -7,7 +7,12 @@
 @property(nonatomic,copy) void (^onAction)(NSString *,NSString *);
 @property(nonatomic,copy) void (^onFrame)(NSDictionary *,NSString *);
 - (BOOL)openRoot:(NSURL *)root error:(NSError **)error;
+- (void)mouseClickAt:(CGPoint)point;
+- (void)mouseHoverAt:(CGPoint)point playSound:(BOOL)playSound;
+- (void)mouseLeave;
 - (void)showState:(NSDictionary *)state;
+// Hide the six native title-menu layers while the iOS extra-menu overlay is active.
+- (void)setTitleMenuSuppressed:(BOOL)suppressed;
 - (void)refreshFont;
 - (void)setTextPreferences:(NSDictionary<NSString *,NSNumber *> *)values;
 #ifdef __cplusplus

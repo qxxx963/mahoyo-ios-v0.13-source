@@ -85,9 +85,31 @@
         // captures still depend on GPU pixels from the former rendering timeline.
         return alphaRules.empty();
     }
-    std::unique_ptr<Runtime> rewindHistory(const std::string& payload) {
+    // A single backwards dialogue-group step, not a native scene-boundary jump.
+    // Never infer a boundary across missing or trimmed history metadata.
+    std::string readingRewindTarget() const {
+        if(mode!="play"||!machine||!error.empty()||paused||automatic||skipping||nextSceneActive||hidden||reveal.active()||!canSaveNow()||history.size()<2||historyMeta.rows.size()!=history.size()||historySources.size()!=history.size())return {};
+        const auto& rows=historyMeta.rows;
+        auto groupBegin=[&](size_t end){size_t start=end-1;while(start&&!historyGroupStart(start))--start;return start;};
+        auto complete=[&](size_t start,size_t end){
+            if(!rows[end-1].endsGroup||(!start&&history.size()==mahoyo::history::MaxRows&&!rows[start].startsGroup))return false;
+            for(size_t i=start;i<end;++i)if(!rows[i].known)return false;
+            return true;
+        };
+        const size_t current=groupBegin(rows.size());
+        if(!current||!complete(current,rows.size()))return {};
+        const size_t previous=groupBegin(current);
+        if(!complete(previous,current))return {};
+        return std::to_string(historyRevision)+" "+std::to_string(previous)+" "+std::to_string(current-previous);
+    }
+    std::unique_ptr<Runtime> rewindPrevious(const std::string& revision) {
+        const auto target=readingRewindTarget();
+        if(target.empty()||revision!=std::to_string(historyRevision))throw mahoyo::vm::Error("reading-rewind-unavailable-or-stale");
+        return rewindHistory(target,true);
+    }
+    std::unique_ptr<Runtime> rewindHistory(const std::string& payload,bool fromReading=false) {
         std::istringstream request(payload);std::string revision,extra;uint64_t start,count;
-        if(mode!="history"||!machine||!(request>>revision>>start>>count)||request>>extra||revision!=std::to_string(historyRevision)||!count||start>=history.size()||count>history.size()-start)
+        if((fromReading?mode!="play":mode!="history")||!machine||!(request>>revision>>start>>count)||request>>extra||revision!=std::to_string(historyRevision)||!count||start>=history.size()||count>history.size()-start)
             throw mahoyo::vm::Error("rewind-stale-selection");
         const size_t targetEnd=size_t(start+count);
         if(!historyGroupStart(size_t(start))||(targetEnd<history.size()&&!historyGroupStart(targetEnd))||historySources.size()!=history.size())throw mahoyo::vm::Error("rewind-invalid-group");
@@ -98,6 +120,7 @@
         auto create=[&](){
             auto path=root.u8string();auto next=std::make_unique<Runtime>(path.c_str(),languageAssets.edition().c_str(),languageAssets.current().c_str(),true);
             if(!next->error.empty())throw mahoyo::vm::Error("replay-metadata-unavailable");
+            next->storyUnlockOverride=storyUnlockOverride;
             next->sharedState=sharedState;next->sharedState.variables=vars;next->sharedState.flags=flags;next->sharedLoaded=true;next->sharedWritePending=false;
             next->command("textSpeed","0");
             if(archiveReplay){next->openArchive(archiveReplay,archiveCheckpoint);next->startArchive(archiveReplay);}else next->play();
@@ -122,7 +145,7 @@
                     }
                     next->machine->restoreShared(vars,flags);next->sharedState=sharedState;next->sharedState.variables=vars;next->sharedState.flags=flags;next->sharedLoaded=true;next->sharedWritePending=false;
                     next->seenImages=seenImages;next->trophies=trophies;next->trophiesDirty=trophiesDirty;next->pendingFrontendFlags=pendingFrontendFlags;
-                    next->activeSlot=activeSlot;next->autoDelay=autoDelay;next->reveal.speed(reveal.speed(),next->tick);next->reveal.finish();next->readFade.clear();next->hidden=false;next->paused=paused;
+                    next->activeSlot=activeSlot;next->autoDelay=autoDelay;next->inheritReadProgress(*this);next->reveal.speed(reveal.speed(),next->tick);next->reveal.finish();next->readFade.clear();next->hidden=false;next->paused=paused;
                     next->audioId=std::max(audioId,next->audioId);for(auto& a:next->audio)a.id=++next->audioId;
                     next->version=version+1;next->transitionId=std::max(transitionId,next->transitionId)+1;next->transition.active=false;
                     next->resetHistorySession();next->historyChanged();next->notice.clear();return next;

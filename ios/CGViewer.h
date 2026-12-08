@@ -20,7 +20,9 @@ struct CGView {
 };
 inline std::array<CanvasRect,4> cgLetterbox(CanvasRect r){return {{{0,0,1920,r.y},{0,r.y+r.h,1920,1080-r.y-r.h},{0,r.y,r.x,r.h},{r.x+r.w,r.y,1920-r.x-r.w,r.h}}};}
 inline constexpr double cgEnterSeconds=1./(.7*.03*60.),cgCrossSeconds=1./(.7*.05*60.);
+inline constexpr double cgExitSeconds=cgEnterSeconds; // reverse fade is a port policy, not PC evidence
 inline double cgFade(double elapsed,double duration){return std::isfinite(elapsed)&&duration>0?std::clamp(elapsed/duration,0.,1.):0.;}
+inline double cgExitAlpha(double elapsed){return 1.-cgFade(elapsed,cgExitSeconds);}
 enum class CGDragAction{None,Next,Previous,Back};
 inline CGDragAction cgDragAction(double x,double y){if(!std::isfinite(x)||!std::isfinite(y))return CGDragAction::None;if(std::abs(y)>std::abs(x)&&y>100)return CGDragAction::Back;if(std::abs(x)>100&&std::abs(x)>std::abs(y))return x<0?CGDragAction::Next:CGDragAction::Previous;return CGDragAction::None;}
 }

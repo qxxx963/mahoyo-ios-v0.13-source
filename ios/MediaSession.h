@@ -8,6 +8,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)update:(NSDictionary *)snapshot;
 - (void)setVolumeSettings:(NSDictionary<NSString *,NSNumber *> *)settings;
 - (void)setSuspended:(BOOL)suspended;
+- (void)playSystemSound:(NSInteger)sound;
+- (void)setSystemSoundSuspended:(BOOL)suspended;
 - (void)poll:(CFTimeInterval)time;
 - (void)close;
 @end

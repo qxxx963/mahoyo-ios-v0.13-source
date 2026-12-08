@@ -16,7 +16,8 @@ build="$root/ios-local-build"
 cmake -S ios -B "$build" -G Xcode \
   -DWOH_UPSTREAM="$root" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
   -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
-  -DWOH_EXPERIMENTAL_JIT=OFF -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+  -DWOH_EXPERIMENTAL_JIT=OFF -DWOH_SCENE_HISTORY_DIAGNOSTICS="${WOH_SCENE_HISTORY_DIAGNOSTICS:-OFF}" \
+  -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
 cmake --build "$build" --config Release --target MahoyoIOS
 app=$(find "$build" -type d -name MahoyoIOS.app -print -quit)
 test -n "$app" && test -f "$app/MahoyoIOS" && test -s "$app/SceneShaders.metallib" && test -s "$app/steam11-source-profile.json" && test -s "$app/capstone-LICENSE.txt" && test -s "$app/capstone-LLVM-LICENSE.txt"

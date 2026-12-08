@@ -6,6 +6,10 @@
 using namespace woh_ios;
 static void check(bool b,const char* msg){if(!b){std::cerr<<msg<<'\n';std::exit(1);}}
 int main(){
+ check(pcHistoryFadeMs==500.,"PC backlog duration");
+ for(int ms=0;ms<=500;++ms){double a=pcHistoryVisibility(ms,false),b=pcHistoryVisibility(ms,true);check(std::abs(a+b-1.)<1e-12,"complementary history fades");}
+ check(pcHistoryVisibility(250,false)==.5&&pcHistoryVisibility(250,true,.4)==.2,"halfway and interrupted exit");
+ check(pcHistoryVisibility(-1,false)==0&&pcHistoryVisibility(501,false)==1&&pcHistoryVisibility(501,true)==0,"history endpoints");
  HistoryRow a{0,true,true,false,true,1,true,false,false},b{1,true,false,true,true,0,false,false,false};
  HistoryRow legacy{2,false,false,false,false,0,false,false,false};
  HistoryRow c{3,true,true,true,true,1,true,false,true};

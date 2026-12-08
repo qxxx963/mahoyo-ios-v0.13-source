@@ -14,6 +14,15 @@ struct MenuTransition {
  void advance(double elapsed){if(!std::isfinite(elapsed))return;elapsed=std::max(0.,elapsed);
   if(phase==MenuPhase::Entering){ms=std::max(ms,std::min(elapsed,pcMenuEntryMs));if(menuInputReady(ms))phase=MenuPhase::Open;}
   else if(phase==MenuPhase::Exiting){ms=std::min(ms,portExitTime(start,elapsed));if(ms<=0)phase=MenuPhase::Closed;}}
+ // Separate directional PC title/Extra timings. Keep the existing normalized
+ // 0..300 state for input/ownership; do not time-warp the PC row tracks.
+ bool extraReturning() const {return phase==MenuPhase::Exiting&&start>=pcMenuEntryMs;}
+ double extraElapsed() const {return extraReturning()?(1.-ms/pcMenuEntryMs)*pcExtraReturnMs:ms/pcMenuEntryMs*pcExtraEnterMs;}
+ void advanceExtra(double elapsed){if(!std::isfinite(elapsed))return;elapsed=std::max(0.,elapsed);
+  if(phase==MenuPhase::Entering)advance(elapsed*pcMenuEntryMs/pcExtraEnterMs);
+  else if(extraReturning()){ms=std::min(ms,pcMenuEntryMs*(1.-motionProgress(elapsed,pcExtraReturnMs)));if(ms<=0)phase=MenuPhase::Closed;}
+  else if(phase==MenuPhase::Exiting)advance(elapsed*pcMenuEntryMs/pcExtraEnterMs);
+ }
  bool acceptsInput() const {return phase==MenuPhase::Open;}
  bool moving() const {return phase==MenuPhase::Entering||phase==MenuPhase::Exiting;}
 };

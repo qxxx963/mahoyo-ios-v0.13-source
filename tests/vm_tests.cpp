@@ -16,6 +16,23 @@ struct TestHost:Host{
 };
 static void runAll(){
     {
+        TestHost h;h.modules["test.chs"]=chs({0,123,0x300,0,124,0x300,0xf4});Machine m(h);m.enableExecutionBitmap(true);m.start("test");
+        check(m.run()==Flow::Yield,"bitmap yield");check(m.executionBitmap().contains("TEST.CHS",7)&&!m.executionBitmap().contains("test.chs",8),"pending not marked");
+        m.resume();check(m.executionBitmap().contains("test.chs",11),"resume marks completed opcode");
+        check(m.run()==Flow::Yield&&!m.executionBitmap().contains("test.chs",20),"second pending not marked");
+        auto state=m.saveState();m.loadState(state);check(m.executionBitmap().markedBytes()==0,"load resets diagnostics");m.resume();check(m.executionBitmap().markedBytes()==0,"restored pending not invented");
+    }
+    {
+        TestHost h;h.modules["test.chs"]=chs({0,0,1,40,0x19,0,0,99,0xf4,0x7b,0,42,0xf4,0,0});Machine m(h);m.enableExecutionBitmap(true);m.start("test");m.run();
+        check(m.executionBitmap().contains("test.chs",19)&&!m.executionBitmap().contains("test.chs",24)&&m.executionBitmap().contains("test.chs",47),"branch marks only consumed bytes");
+        m.enableExecutionBitmap(false);m.start("test");m.run();check(m.executionBitmap().markedBytes()==0,"disabled diagnostics");
+    }
+    {
+        TestHost h;h.modules["child.chs"]=chs({0,77,0x300,0x1b});h.modules["test.chs"]=chs({1,16,0xf0,0xf4},"child");Machine m(h);m.enableExecutionBitmap(true);m.start("test");m.run();
+        check(m.executionBitmap().contains("test.chs",11)&&m.executionBitmap().contains("child.chs",7)&&!m.executionBitmap().contains("child.chs",8),"module origin and pending span");m.resume();m.run();check(m.executionBitmap().contains("child.chs",15),"return marked in child");
+    }
+
+    {
         TestHost h;h.modules["test.chs"]=chs({0,7,0,3,0x21,0,5,0x22,0xf4});Machine m(h);m.start("test");check(m.run()==Flow::Halt,"math halt");check(m.pop()==20,"left operand subtraction/multiplication");
     }
     {
@@ -79,4 +96,4 @@ static void runAll(){
         Machine restored(h);restored.loadState(m.saveState());restored.resume();check(restored.run()==Flow::Halt&&restored.moduleName()=="next.chs","replacement chapter persists across save and load");
     }
 }
-int main(){try{runAll();std::cout<<"17 VM behavioral checks passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<"\n";return 1;}}
+int main(){try{runAll();std::cout<<"20 VM behavioral cases passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<"\n";return 1;}}

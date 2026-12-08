@@ -38,10 +38,10 @@ inline CanvasRect configSliderRect(int i){return knifeConfigAudioRow(i);}
 // Rows 3 and 7 have no interactive control until their playback paths are implemented.
 inline CanvasRect configAudioBandRect(int row){return row>=0&&row<8?CanvasRect{111.,174.+88.*row,1752,90}:CanvasRect{};}
 inline CanvasRect configAudioLabelRect(int row){return row>=0&&row<8?CanvasRect{112.,192.+88.*row,416,56}:CanvasRect{};}
-inline CanvasRect configAudioSliderRect(int row){return row>=0&&row<5&&row!=3?CanvasRect{744.,156.+88.*row,1084,80}:CanvasRect{};}
+inline CanvasRect configAudioSliderRect(int row){return row>=0&&row<5?CanvasRect{744.,156.+88.*row,1084,80}:CanvasRect{};}
 inline CanvasRect configAudioHitRect(int row){auto r=configAudioSliderRect(row);return r.w>0?CanvasRect{r.x,r.y+32,r.w,64}:CanvasRect{};}
 inline CanvasRect configAudioRadioRect(int row,bool on){return row==5||row==6?CanvasRect{on?1212.:956.,176.+88.*row,232,88}:CanvasRect{};}
-inline CanvasRect configAudioEndRect(int row,bool high){return row>=0&&row<5&&row!=3?CanvasRect{high?1640.:640.,200.+88.*row,120,40}:CanvasRect{};}
+inline CanvasRect configAudioEndRect(int row,bool high){return row>=0&&row<5?CanvasRect{high?1640.:640.,200.+88.*row,120,40}:CanvasRect{};}
 // Stage7: original PC atlas cells, anchors for text page from knife conf.rs
 // (Switch logical coordinates converted to native art pixels; not PC EXE anchors).
 inline CanvasRect configTextSliderRect(int row){return row>=0&&row<3?CanvasRect{744.,156.+88.*row,1084.,80.}:CanvasRect{};}
@@ -98,6 +98,11 @@ inline CanvasRect configResetRect(){return {656,921,608,88};}
 // Native PC manual art; destination is a provisional centered placement.
 inline CanvasRect configManualRect(){return {92,180,1736,840};}
 inline CanvasRect configBackRect(){return {1696,0,208,72};}
+// Port visual adjustment: preserve the 612x106 atlas aspect at 75% scale,
+// but use the title's first-row center and 88px rhythm. The tap width remains
+// 612px; height uses the row stride so adjacent tap targets never overlap.
+inline CanvasRect extraMenuDisplayRect(int row){if(row<0||row>=4)return {};auto b=mahoyo::title_frontend::button(row);constexpr double w=612.*.75,h=106.*.75;return {960.-w/2,b.y+b.h/2.-h/2,w,h};}
+inline CanvasRect extraMenuHitRect(int row){if(row<0||row>=4)return {};auto b=mahoyo::title_frontend::button(row);return {654.,b.y+b.h/2.-44.,612.,88.};}
 inline CanvasRect extraMenuCrop(int row,bool pressed){if(row<0||row>=4)return {0,0,0,0};return {0.,pressed?552.+106.*row:106.*row,612.,106.};}
 // PC EXE RVA 0x10c9b0: 137x60, x=137*column, y=2/58/114.
 inline CanvasRect musicControlCrop(int column,bool active,bool pressed=false){if(column<0||column>=5)return {};return {137.*column,pressed?114.:(active?58.:2.),137.,60.};}

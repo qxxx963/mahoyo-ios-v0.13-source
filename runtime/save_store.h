@@ -31,6 +31,10 @@ struct Document {
     std::vector<uint8_t> hostExtra;
 };
 
+// In-memory representation uses exactly the existing disk codec.
+std::vector<uint8_t> encodeMemory(const Document& document);
+Document decodeMemory(const std::vector<uint8_t>& bytes);
+
 // Versioned, CRC32-checked portable container. The destination is replaced only
 // after the new complete file has been written and flushed in the same folder.
 // Failure never removes the existing destination or any other save slot.

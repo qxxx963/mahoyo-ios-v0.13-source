@@ -12,3 +12,8 @@ set_target_properties(woh_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   set_source_files_properties(focus_line.cpp fall_note.cpp particle_overlay.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
+
+option(WOH_SCENE_HISTORY_DIAGNOSTICS "Enable experimental volatile scene checkpoint capture and restore" OFF)
+if(WOH_SCENE_HISTORY_DIAGNOSTICS)
+    target_compile_definitions(woh_runtime PUBLIC WOH_SCENE_HISTORY_DIAGNOSTICS=1)
+endif()

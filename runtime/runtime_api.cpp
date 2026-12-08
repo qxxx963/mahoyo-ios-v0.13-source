@@ -1,3 +1,5 @@
+#include "scene_history.h"
+#include "read_progress.h"
 #include "runtime_api.h"
 #include "title_frontend.h"
 #include "language_assets.h"
@@ -17,6 +19,7 @@
 #include "shared_state.h"
 #include "teatime.h"
 #include "archive_catalog.h"
+#include "bounded_file.h"
 #include "extra_catalog.h"
 #include "wave.h"
 #include "screen_wave.h"
@@ -120,10 +123,8 @@ bool supportedWindowChildBlend(int mode,int flag){
         default:return false;}
 }
 bool strictWindowChildContext(int mode){return mode==4||mode==10||mode==5||mode==6||mode==7||mode==12||mode==13||mode==14||mode==17||mode==20||mode==21||mode==23||mode==24||mode==25||mode==18;}
-std::vector<uint8_t> readBytes(const std::filesystem::path& path) {
-    std::ifstream file(path,std::ios::binary);
-    if(!file)throw mahoyo::vm::Error("Cannot read "+path.filename().string());
-    return {std::istreambuf_iterator<char>(file),{}};
+std::vector<uint8_t> readBytes(const std::filesystem::path& path, size_t cap=64*1024*1024) {
+    return mahoyo::io::readBounded(path,cap);
 }
 struct Layer {
     int id=0,z=0;std::string image,kind="event",color;
@@ -215,10 +216,46 @@ double nativeAngle(double hundredths) {
 struct Runtime final:mahoyo::vm::Host {
     std::filesystem::path root;
     bool isolatedReplay=false;
+#ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
+    mahoyo::scene_history::Store sceneHistory;
+    uint64_t sceneHistoryRevision=historyToken();
+    bool sceneCheckpointPending=false, sceneAtNewest=false;
+    void clearSceneHistory(){sceneHistory.clear();sceneHistoryRevision=historyToken();sceneCheckpointPending=false;sceneAtNewest=false;}
+#else
+    void clearSceneHistory(){}
+#endif
     uint64_t historyRowsAppended=0,runtimeEpoch=historyToken();
     std::vector<uint64_t> historyCaptureIds; // volatile; never serialized
-    std::set<std::string> readPoints; // conservative, current process only
-    std::string currentReadPoint;
+    mahoyo::read_progress::State readProgress;
+    bool readProgressDirty=false,readProgressBlocked=false;
+    std::string currentReadPoint,currentReadModule;
+    uint32_t currentReadOffset=0;
+    bool nextSceneActive=false;
+    uint64_t nextSceneStartTick=0,nextSceneStartInstructions=0;
+    size_t nextSceneAdvances=0;
+    bool knownReadPoint() const {return readProgress.known(currentReadPoint,currentReadModule,currentReadOffset);}
+    bool trackCompletedInstructions() const override {return !isolatedReplay;}
+    void completedInstruction(const std::string& module,uint32_t bits,uint32_t start,uint32_t length) override {
+        if(isolatedReplay)return;
+        const auto before=readProgress.executed.markedBytes();readProgress.executed.mark(module,bits,start,length);
+        readProgressDirty|=before!=readProgress.executed.markedBytes();
+    }
+    std::filesystem::path readProgressPath()const{return root.parent_path()/"savedata/read-progress.whp";}
+    void loadReadProgress(){
+        if(isolatedReplay)return;
+        try{if(std::filesystem::exists(readProgressPath()))readProgress=mahoyo::read_progress::read(readProgressPath());}
+        catch(const std::exception&){readProgressBlocked=true;}
+    }
+    bool flushReadProgress(){
+        if(isolatedReplay||!readProgressDirty)return true;
+        if(readProgressBlocked)return false;
+        try{auto merged=readProgress;if(std::filesystem::exists(readProgressPath())&&!merged.merge(mahoyo::read_progress::read(readProgressPath())))return false;
+            mahoyo::read_progress::write(readProgressPath(),merged);readProgress=std::move(merged);readProgressDirty=false;return true;}
+        catch(const std::exception&){return false;}
+    }
+    void inheritReadProgress(const Runtime& old){readProgress=old.readProgress;readProgressDirty=old.readProgressDirty;readProgressBlocked=old.readProgressBlocked;}
+    void stopNextScene(){nextSceneActive=false;}
+
     bool readSkipHeld=false;
     std::string rewindFailure;
     mahoyo::language::Assets languageAssets;
@@ -228,6 +265,7 @@ struct Runtime final:mahoyo::vm::Host {
     mahoyo::teatime::Controller intermission;uint64_t intermissionGeneration=0;
     mahoyo::choices::Controller choices;std::optional<std::vector<mahoyo::choices::Layout>> wikChoiceLayout;
     std::optional<mahoyo::archive::Catalog> archiveCatalog;
+    bool storyUnlockOverride=false;
     uint64_t archiveGeneration=0;int archiveSelected=0,archiveCheckpoint=0,archiveReplay=0;
     std::optional<mahoyo::extra::Gallery> galleryCatalog;std::optional<mahoyo::extra::Music> musicCatalog;
     std::map<int,std::string> checkpointTargets;uint64_t frontendGeneration=0;
@@ -372,13 +410,13 @@ struct Runtime final:mahoyo::vm::Host {
             //The title has no native game VM. An empty temporary machine here
             //would overwrite existing common progress (or mask legacy globals
             //on the first slot import) when title() flushes the old session.
-            loadSeenImages();loadTrophies();loadShared();
+            loadSeenImages();loadTrophies();loadShared();loadReadProgress();
             title();
         }catch(const std::exception& e){error=e.what();}
     }
     std::vector<uint8_t> loadModule(const std::string& name) override {
         if(!safeName(name))throw mahoyo::vm::Error("Invalid module name");
-        return readBytes(root/std::filesystem::u8path(languageAssets.path(lower(name))));
+        return readBytes(root/std::filesystem::u8path(languageAssets.path(lower(name))),16*1024*1024);
     }
     std::string resourceName(std::string name)const {
         name=lower(name);return languageAssets.localize(name,[&](const std::string& candidate){auto relative=mahoyo::language::defaultPath(candidate);return !relative.empty()&&std::filesystem::is_regular_file(root/std::filesystem::u8path(relative));});
@@ -511,7 +549,7 @@ struct Runtime final:mahoyo::vm::Host {
             if(sharedLoaded&&sharedWritePending){if(!isolatedReplay)mahoyo::shared::write(sharedPath(),sharedState);sharedWritePending=false;}return true;
         }catch(const std::exception& e){notice=std::string("Shared progress persistence: ")+e.what();return false;}
     }
-    ~Runtime(){try{flushShared();}catch(...){}}
+    ~Runtime(){try{flushReadProgress();flushShared();}catch(...){}}
     const std::vector<uint8_t>& commonFlags() const {return machine?machine->sharedFlags():sharedState.flags;}
     bool onlyInitialTitleCommon() const {
         // Code24 could persist this exact empty-base record before a legacy
@@ -552,7 +590,7 @@ struct Runtime final:mahoyo::vm::Host {
         if(mode!="archive"||!archiveCatalog)return "null";
         std::ostringstream out;out<<"{\"id\":"<<archiveGeneration<<",\"selected\":"<<archiveSelected<<",\"checkpoint\":"<<archiveCheckpoint<<",\"entries\":[";bool first=true;
         for(const auto& e:archiveCatalog->entries){
-            const bool unlocked=mahoyo::archive::Catalog::eligible(e,commonFlags());
+            const bool unlocked=storyUnlockOverride||mahoyo::archive::Catalog::eligible(e,commonFlags());
             if(!first)out<<',';first=false;out<<"{\"id\":"<<e.story<<",\"group\":"<<e.group<<",\"unlocked\":"<<(unlocked?"true":"false")<<",\"label\":"<<quote(unlocked?menuMessage("SYSMES_ARCHIVE_"+std::string(e.story<=10?"00":"0")+std::to_string(e.story-1),e.label):"")<<",\"preview\":"<<quote(unlocked?resourceName(e.preview):"")<<",\"header\":"<<quote(resourceName(archiveCatalog->headers.at(e.group)))<<",\"read\":"<<(unlocked&&mahoyo::archive::Catalog::read(e,commonFlags())?"true":"false")<<'}';}
         return out.str()+"]}";
     }
@@ -563,7 +601,7 @@ struct Runtime final:mahoyo::vm::Host {
         else{if(sharedState.generation==UINT64_MAX)throw mahoyo::save::Error("Shared generation exhausted");sharedState.variables[9]=checkpoint;++sharedState.generation;sharedWritePending=true;flushShared();}++version;
     }
     void startArchive(int story) {
-        const auto* e=catalog().find(story);if(!e||!mahoyo::archive::Catalog::eligible(*e,commonFlags()))throw mahoyo::vm::Error("Archive entry is locked");
+        const auto* e=catalog().find(story);if(!e||(!storyUnlockOverride&&!mahoyo::archive::Catalog::eligible(*e,commonFlags())))throw mahoyo::vm::Error("Archive entry is locked");
         const int chapter=e->chapter,checkpoint=archiveCheckpoint;
         // The native bootstrap owns local500/459/24..26 and its original F3 dispatch.
         play("archive.chs",false);machine->setVariable(8,chapter,true);machine->setVariable(9,checkpoint,true);archiveReplay=story;archiveSelected=story;archiveCheckpoint=checkpoint;pump();
@@ -1054,6 +1092,7 @@ struct Runtime final:mahoyo::vm::Host {
     static int titleAtlasRow(int displayRow){return mahoyo::title_frontend::rows[displayRow];}
     bool titleActionEnabled(int i) const {if(i!=1&&i!=2)return true;std::error_code ec;if(i==1){for(int slot=1;slot<=mahoyo::save::ordinarySlotCount;++slot){ec.clear();if(std::filesystem::is_regular_file(savePath(slot),ec))return true;}ec.clear();return std::filesystem::is_regular_file(savePath(mahoyo::save::bookmarkSlot),ec);}return std::filesystem::is_regular_file(savePath(activeSlot),ec);}
     void title() {
+        stopNextScene();flushReadProgress();clearSceneHistory();
         if(readSkipHeld)skipping=false;readSkipHeld=false;currentReadPoint.clear();
         inputRegion.reset();inputJumpRelease=0;
         choices.reset();
@@ -1083,6 +1122,7 @@ struct Runtime final:mahoyo::vm::Host {
         ++version;
     }
     void play(const std::string& module="1_0.chs",bool run=true) {
+        stopNextScene();flushReadProgress();clearSceneHistory();
         inputRegion.reset();inputJumpRelease=0;
         waitClock.clearRequest();
         resetExtraFrontends();
@@ -1100,10 +1140,17 @@ struct Runtime final:mahoyo::vm::Host {
         choices.reset();machine=std::make_unique<Machine>(*this);if(sharedLoaded)machine->restoreShared(sharedState.variables,sharedState.flags);flushShared();machine->start(module);if(run)pump();
     }
     void pump() {
+#ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
+        sceneCheckpointPending=false;sceneAtNewest=false;
+        sceneHistoryRevision=historyToken();
+#endif
         try {auto flow=machine->run(20000);if(flow==Flow::Halt){if(archiveReplay)openArchive(archiveReplay,archiveCheckpoint);else wait="end";}else if(flow==Flow::Continue){wait="budget";}captureWaitClock();++version;}
         catch(const std::exception& e){error=e.what();wait="error";++version;}
+        if(nextSceneActive&&(!error.empty()||mode!="play"||choices.active()||opening.active()||inputRegion.restricted()||
+            (wait!="input"&&wait!="frame"&&wait!="animation"&&wait!="transition"&&wait!="transitionReady"&&wait!="voice"&&wait!="budget")||
+            machine->instructionsExecuted()-nextSceneStartInstructions>=200000))stopNextScene();
     }
-    void resume(bool interruptVoice=false) {if(mode=="play"&&wait=="input"&&!reveal.active()&&!skipping&&!isolatedReplay&&!currentReadPoint.empty()&&readPoints.size()<32768)readPoints.insert(currentReadPoint);if(inputRegion.jumpQueued()){effectWaitLayer.reset();finishInputJump();return;}if(!machine||wait=="error"||wait=="end")return;if(deferredVoice){if(paused||mode!="play"||(!interruptVoice&&!skipping&&voicePlaying()))return;auto next=std::move(*deferredVoice);deferredVoice.reset();startNormalVoice(next);}if(transition.mode==1)transition.active=false;wait.clear();waitingScreenWave=false;if(effectWaitLayer)queryEffectRegistry(*effectWaitLayer);effectWaitLayer.reset();machine->resume();pump();}
+    void resume(bool interruptVoice=false) {if(inputRegion.jumpQueued()){effectWaitLayer.reset();finishInputJump();return;}if(!machine||wait=="error"||wait=="end")return;if(deferredVoice){if(paused||mode!="play"||(!interruptVoice&&!skipping&&voicePlaying()))return;auto next=std::move(*deferredVoice);deferredVoice.reset();startNormalVoice(next);}if(mode=="play"&&wait=="input"&&!reveal.active()&&!skipping&&!isolatedReplay&&!nextSceneActive&&!hidden&&!paused)readProgressDirty|=readProgress.confirm(currentReadPoint);if(transition.mode==1)transition.active=false;wait.clear();waitingScreenWave=false;if(effectWaitLayer)queryEffectRegistry(*effectWaitLayer);effectWaitLayer.reset();machine->resume();pump();}
     #include "input_runtime.inc"
     void historyChanged(){historyRevision=historyToken();cachedHistoryRevision=0;}
     void resetHistorySession(){historyReplay.reset();historyGeneration=historyToken();}
@@ -1355,6 +1402,11 @@ struct Runtime final:mahoyo::vm::Host {
         if(!mahoyo::save::validSlot(slot,bookmark,quick))throw mahoyo::save::Error("Invalid save slot");
         if(!canSaveNow())throw mahoyo::save::Error("Save is available after the current transition");
         if(!flushShared())throw mahoyo::save::Error(notice);
+        flushReadProgress();
+        auto document=makeSaveDocument();
+        std::filesystem::create_directories(savePath(slot).parent_path());mahoyo::save::writeAtomic(savePath(slot),document);if(!bookmark&&!quick)activeSlot=slot;notice="Saved";
+    }
+    mahoyo::save::Document makeSaveDocument(){
         mahoyo::save::Document document;document.vm=machine->saveState();document.history=history;document.text=paragraph;document.textLine=uint32_t(textLine);document.hidden=hidden;
         for(const auto& pair:layers){const auto& l=pair.second;document.layers.push_back(mahoyo::save::Layer{l.id,l.z,l.image,l.kind,l.color,l.x,l.y,l.w,l.h,l.alpha,l.crop,l.hasCrop});}
         std::map<std::string,Audio> channels;for(const auto& a:audio)channels.insert_or_assign(a.channel,a);
@@ -1402,13 +1454,19 @@ struct Runtime final:mahoyo::vm::Host {
         mahoyo::host_state20::write(effectData,hostState,activeEffectIds,layerIds);
         mahoyo::language::writeTextState(effectData,{languageAssets.edition(),languageAssets.current(),paragraphSources,historySources});
         auto extra=effectData.str();document.hostExtra.assign(extra.begin(),extra.end());
-        std::filesystem::create_directories(savePath(slot).parent_path());mahoyo::save::writeAtomic(savePath(slot),document);if(!bookmark&&!quick)activeSlot=slot;notice="Saved";
+        return document;
     }
     void loadGame(int slot,bool bookmark=false,bool quick=false) {
+        stopNextScene();flushReadProgress();
         if(!mahoyo::save::validSlot(slot,bookmark,quick))throw mahoyo::save::Error("Invalid save slot");
         std::error_code missing;
         if(!std::filesystem::exists(savePath(slot),missing)&&!missing){notice="No saved game was found.";return;}
-        const auto document=mahoyo::save::read(savePath(slot));auto candidate=std::make_unique<Machine>(*this);candidate->loadState(document.vm);
+        const auto document=mahoyo::save::read(savePath(slot));
+        loadSaveDocument(document,slot,bookmark,quick);
+        clearSceneHistory();
+    }
+    void loadSaveDocument(const mahoyo::save::Document& document,int slot,bool bookmark,bool quick){
+        auto candidate=std::make_unique<Machine>(*this);candidate->loadState(document.vm);
         std::map<int,Layer> restored;
         for(const auto& s:document.layers){if(!s.image.empty()&&!safeName(s.image))throw mahoyo::save::Error("Invalid saved image path");Layer l{s.id,s.z,s.image,s.kind,s.color,s.x,s.y,s.w,s.h,s.alpha};l.baseAlpha=s.alpha;l.crop=s.crop;l.hasCrop=s.hasCrop;restored.emplace(l.id,l);}
         for(const auto& a:document.audio)if(!safeName(a.name))throw mahoyo::save::Error("Invalid saved audio path");
@@ -1548,6 +1606,56 @@ struct Runtime final:mahoyo::vm::Host {
         if(restoredIntermission){intermission.restoreReady(++intermissionGeneration,restoredIntermission);mode="teatime";wait="teatime";havePlatformTime=false;}
         if(flushShared())notice="Loaded";++version;
     }
+#ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
+    bool sceneCheckpointSafe() const {
+        return mode=="play"&&wait=="input"&&machine&&machine->flow()==Flow::Yield&&error.empty()&&!paused&&!automatic&&!skipping&&!nextSceneActive&&!hidden&&!reveal.active()&&!transition.active&&!deferredVoice&&!inputRegion.restricted()&&!choices.active()&&pendingLanguage.empty()&&canSaveNow();
+    }
+    void captureSceneCheckpoint(){
+        if(!sceneCheckpointPending||isolatedReplay||!sceneCheckpointSafe())return;
+        sceneCheckpointPending=false;
+        // Observational only: failures must not interrupt normal gameplay or write a slot.
+        try{if(sceneHistory.push(mahoyo::save::encodeMemory(makeSaveDocument()))){sceneAtNewest=true;sceneHistoryRevision=historyToken();}}catch(const std::exception&){}
+    }
+    bool canNextScene() const {return sceneCheckpointSafe();}
+    std::string nextSceneRevision() const {return std::to_string(sceneHistoryRevision);}
+    void beginNextScene(const std::string& revision){
+        if(!canNextScene()||revision!=nextSceneRevision())return;
+        nextSceneActive=true;nextSceneStartTick=tick;nextSceneStartInstructions=machine->instructionsExecuted();nextSceneAdvances=0;deadline=tick;
+    }
+    void stepNextScene(){
+        if(!nextSceneActive)return;
+        if(paused||!error.empty()||mode!="play"||choices.active()||opening.active()||inputRegion.restricted()||tick-nextSceneStartTick>=60000||nextSceneAdvances>=512){stopNextScene();return;}
+        if(wait=="input"&&safeSceneSave()&&!voicePlaying()){reveal.finish();readFade.clear();++nextSceneAdvances;resume();}
+    }
+    // Port preview policy, not the unresolved PC field 0x57E944.
+    size_t previousSceneIndex() const {return sceneAtNewest?1:0;}
+    bool canPreviousScene() const {return sceneCheckpointSafe()&&sceneHistory.size()>previousSceneIndex();}
+    std::unique_ptr<Runtime> previousScene(const std::string& revision){
+        if(!canPreviousScene()||revision!=std::to_string(sceneHistoryRevision))throw mahoyo::vm::Error("previous-scene-unavailable-or-stale");
+        return restoreSceneCheckpoint(revision+" "+std::to_string(previousSceneIndex()));
+    }
+    std::unique_ptr<Runtime> restoreSceneCheckpoint(const std::string& payload){
+        std::istringstream in(payload);std::string revision,extra;size_t index;
+        if(!sceneCheckpointSafe()||!(in>>revision>>index)||in>>extra||revision!=std::to_string(sceneHistoryRevision)||index>=sceneHistory.size())throw mahoyo::vm::Error("scene-checkpoint-unavailable-or-stale");
+        const auto document=mahoyo::save::decodeMemory(sceneHistory.at(index));
+        auto path=root.u8string();auto next=std::make_unique<Runtime>(path.c_str(),languageAssets.edition().c_str(),languageAssets.current().c_str(),true);
+        if(!next->error.empty())throw mahoyo::vm::Error("scene-checkpoint-metadata-unavailable");
+        next->storyUnlockOverride=storyUnlockOverride;
+        const auto vars=machine->sharedVariables();const auto flags=machine->sharedFlags();
+        next->sharedState=sharedState;next->sharedState.variables=vars;next->sharedState.flags=flags;next->sharedLoaded=true;next->sharedWritePending=false;
+        next->loadSaveDocument(document,activeSlot,false,false);
+        if(next->mode!="play"||!next->machine||!next->error.empty())throw mahoyo::vm::Error("scene-checkpoint-restore-invalid");
+        next->machine->restoreShared(vars,flags);next->sharedState=sharedState;next->sharedLoaded=sharedLoaded;next->sharedWritePending=sharedWritePending;next->pendingFrontendFlags=pendingFrontendFlags;
+        next->seenImages=seenImages;next->trophies=trophies;next->trophiesDirty=trophiesDirty;next->inheritReadProgress(*this);
+        next->saveTransferHadActiveSlot=saveTransferHadActiveSlot;next->wavePlatformEnabled=wavePlatformEnabled;
+        next->autoDelay=autoDelay;next->reveal.speed(reveal.speed(),next->tick);next->reveal.finish();next->readFade.clear();
+        next->audioId=std::max(audioId,next->audioId);for(auto& a:next->audio)a.id=++next->audioId;
+        next->version=version+1;next->transitionId=std::max(transitionId,next->transitionId)+1;next->notice.clear();
+        // All fallible validation above; now consume selected/newer records only.
+        next->sceneHistoryRevision=historyToken();sceneHistory.consumeThrough(index);next->sceneHistory.swap(sceneHistory);
+        return next;
+    }
+#endif
     Flow invoke(uint32_t op,Machine& vm) override {
         //Only the proven nonvisual253 -> normal240/reset/delete transaction is supported.
         if(!pendingColors.empty()&&op!=0x253&&op!=0x240&&op!=0x241)
@@ -1606,7 +1714,7 @@ struct Runtime final:mahoyo::vm::Host {
             wait="frame";deadline=tick+remaining;return remaining?Flow::Yield:Flow::Continue;}
         case 0x111: {int duration=vm.pop(),alternative=vm.pop();if(duration<0)duration=alternative;wait="frame";deadline=tick+uint64_t(std::max(0,duration));return duration>0?Flow::Yield:Flow::Continue;}
         case 0x141:
-            paragraph.clear();paragraphSources.clear();paragraphItalic=false;reveal.reset(paragraph,tick);readFade.clear();wait="frame";deadline=tick+16;++version;return Flow::Yield;
+            currentReadPoint.clear();paragraph.clear();paragraphSources.clear();paragraphItalic=false;reveal.reset(paragraph,tick);readFade.clear();wait="frame";deadline=tick+16;++version;return Flow::Yield;
         case 0x142:historyMeta.addBreak();paragraph+='\n';paragraphSources.push_back({"\n",""});reveal.append(paragraph,tick);++version;return Flow::Continue;
         case 0x14b:fontCarryItalic=false;return Flow::Continue;
         case 0x228: {recordSeenImage(vm.popString());return Flow::Continue;}
@@ -1776,8 +1884,15 @@ struct Runtime final:mahoyo::vm::Host {
         case 0x153:windowFade.requestShow(vm.pop());return Flow::Continue;
         case 0x154:{int value=vm.pop();pendingWindowMode=value?0:1;if(!value)windowFade.requestHide(0);return Flow::Continue;}
         case 0x10e: {
-            vm.pop();
+            const auto arg=vm.pop();
             if(paragraph.empty())return Flow::Continue;
+#ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
+            // Only observed 1/2 wait arguments. Native suppression/staging semantics remain unknown.
+            if(nextSceneActive&&(arg==1||arg==2))stopNextScene();
+            sceneCheckpointPending=!isolatedReplay&&(arg==1||arg==2)&&!automatic&&!skipping;
+#else
+            (void)arg;
+#endif
             wait="input";deadline=tick+(skipping?0:uint64_t(autoDelay));++version;return Flow::Yield;
         }
         case 0x200: {
@@ -1797,9 +1912,12 @@ struct Runtime final:mahoyo::vm::Host {
         case 0x140: {
             if(vm.peek()==0)throw mahoyo::vm::Error("Unsupported null dialogue pointer; native history flush is a separate operation");
             auto text=vm.popString();const auto rawText=text;
+            auto resolved=mahoyo::text::resolveReferences(text,table);
+            uint64_t textHash=14695981039346656037ull;for(unsigned char c:resolved.text){textHash^=c;textHash*=1099511628211ull;}
             // Exact execution point and raw source reference, not translated glyphs.
-            currentReadPoint=rawText.size()<=512?vm.moduleName()+":"+std::to_string(vm.modulePc())+":"+rawText:std::string{};
-            if(readSkipHeld&&(!skipping||currentReadPoint.empty()||!readPoints.count(currentReadPoint))){readSkipHeld=false;skipping=false;}const size_t paragraphBefore=paragraph.size();const size_t oldActive=activeTextStart();auto voice=vm.popString();int style=vm.pop(),waitFlag=vm.pop(),pageFlag=vm.pop();
+            currentReadModule=vm.moduleIdentity();currentReadOffset=vm.modulePc()-4;
+            currentReadPoint=rawText.size()<=512?languageAssets.edition()+":"+languageAssets.current()+":"+currentReadModule+":"+std::to_string(currentReadOffset)+":"+std::to_string(textHash)+":"+rawText:std::string{};
+            if(readSkipHeld&&(!skipping||!knownReadPoint())){readSkipHeld=false;skipping=false;}const size_t paragraphBefore=paragraph.size();const size_t oldActive=activeTextStart();auto voice=vm.popString();int style=vm.pop(),waitFlag=vm.pop(),pageFlag=vm.pop();
             (void)voice;
             //140 has its own native scene-prepare subjob. Our already prepared
             //CPU text path consumes that barrier here;200 uses the GL ack.
@@ -1811,7 +1929,7 @@ struct Runtime final:mahoyo::vm::Host {
             if(pendingWindowMode.value_or(windowMode)==0&&((!windowFade.visible()&&(!pendingWindow||!pendingWindow->visible))||
                (windowFade.visible()&&pendingWindow&&!pendingWindow->visible&&!windowFade.active())))windowFade.requestAutoShow(300);
             commitWindow();
-            auto resolved=mahoyo::text::resolveReferences(text,table);text=std::move(resolved.text);if(resolved.lastId>=0)textLine=resolved.lastId;
+            text=std::move(resolved.text);if(resolved.lastId>=0)textLine=resolved.lastId;
             const std::string dummy="＆ダミー＆";auto groupAt=text.compare(0,dummy.size(),dummy)==0?dummy.size():size_t(0);
             const bool startsGroup=text.compare(groupAt,2,"@x")==0;
             // Completed native140 jobs advance the line; non-wait/non-page runs continue inline.
@@ -2019,7 +2137,7 @@ struct Runtime final:mahoyo::vm::Host {
         effectBaseBeforePendingEdits=std::move(nextBeforeEdits);pendingEffectCaptures=std::move(nextCaptures);
         table=std::move(nextTable);paragraph=std::move(nextParagraph);history=std::move(nextHistory);reveal.remap(paragraph,tick);readFade.clear();
         paragraphItalic=mahoyo::text::endingItalic(paragraph);historyChanged();resetHistorySession();preloadsDirty=true;
-        archiveCatalog.reset();galleryCatalog.reset();musicCatalog.reset();pendingLanguage.clear();
+        archiveCatalog.reset();galleryCatalog.reset();musicCatalog.reset();pendingLanguage.clear();currentReadPoint.clear();if(readSkipHeld){readSkipHeld=false;skipping=false;}stopNextScene();clearSceneHistory();
     }
     void applyPendingLanguage(){
         try{applyPendingLanguageUnchecked();}
@@ -2027,6 +2145,15 @@ struct Runtime final:mahoyo::vm::Host {
     }
     void command(const std::string& type,const std::string& payload) {
         try {
+#ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
+            if(type=="nextScene"){beginNextScene(payload);++version;return;}
+            if(nextSceneActive&&(type=="advance"||type=="nextSceneCancel")){stopNextScene();++version;return;}
+            if(nextSceneActive&&(type=="pause"||type=="title"||type=="history"||type=="hide"||type=="auto"||type=="skip"||type=="readSkip"||type=="language"||type=="action"||type=="load"||type=="quickLoad"||type=="bookmarkLoad"||type=="save"||type=="quickSave"||type=="bookmarkSave"))stopNextScene();
+#endif
+            if(type=="storyUnlock"){
+                if(mode=="title"&&(payload=="0"||payload=="1")){storyUnlockOverride=payload=="1";notice.clear();}else notice="Story unlock requires title and a valid setting.";
+                ++version;return;
+            }
             if(type=="language"){notice.clear();if(!mahoyo::language::supported(languageAssets.edition(),payload)){pendingLanguage.clear();notice="Language not available in this edition.";}else{pendingLanguage=payload;applyPendingLanguage();}++version;return;}
             if(type=="particlesReady"){particleOverlays.acknowledge(version,payload,tick,paused);return;}
             notice.clear();
@@ -2034,7 +2161,7 @@ struct Runtime final:mahoyo::vm::Host {
             if(type=="readSkip"&&payload=="0"){if(readSkipHeld)skipping=false;readSkipHeld=false;++version;return;}
             if(type=="backupPrepare"||type=="progressImport"||type=="slotDeleted"){
                 try{if(!paused&&mode!="title")throw mahoyo::save::Error("Save transfer requires a paused game");
-                    if(type=="backupPrepare"){if(!flushShared())return;saveTransferHadActiveSlot=std::filesystem::exists(savePath(activeSlot));notice="Save backup ready.";}
+                    if(type=="backupPrepare"){if(!flushShared())return;flushReadProgress();saveTransferHadActiveSlot=std::filesystem::exists(savePath(activeSlot));notice="Save backup ready.";}
                     else if(type=="slotDeleted"){refreshActiveSaveSlot(true);notice="Save slot deleted.";}
                     else{refreshImportedProgress();notice="Imported progress refreshed.";}
                 }catch(const std::exception&){notice="Save transfer preparation failed.";}++version;return;
@@ -2074,7 +2201,7 @@ struct Runtime final:mahoyo::vm::Host {
             else if(type=="historyReplayEnded"||type=="historyReplayFailed"||type=="historyReplayStop")finishHistoryReplay(payload,type=="historyReplayFailed");
             else if(type=="historyClose"){if(mode=="history"&&payload==std::to_string(historyRevision)){mode="play";resetHistorySession();historyChanged();havePlatformTime=false;}}
             else if(type=="action") {if(payload=="start")play();else if(payload=="load"||payload=="continue"){try{loadGame(activeSlot);}catch(const std::exception& e){notice=e.what();}}else if(payload=="extra"){if(mode=="title")openArchive(0,0);}else if(payload=="exit")wait="exit";}
-            else if(type=="pause"){inputRegion.physicalReset();flushShared();paused=true;movieActions(opening.setPaused(true));}
+            else if(type=="pause"){inputRegion.physicalReset();flushReadProgress();flushShared();paused=true;movieActions(opening.setPaused(true));}
             else if(type=="resume"){paused=false;havePlatformTime=false;movieActions(opening.setPaused(false));}
             else if(type=="title")title();
             else if(type=="audioEnded"){
@@ -2150,9 +2277,12 @@ struct Runtime final:mahoyo::vm::Host {
                 if(intermission.tick(tick)==mahoyo::teatime::Result::ResumeCurrentVm){mode="play";havePlatformTime=false;resume();}
                 if(!inputRegion.jumpQueued()&&wait=="transition"&&((transition.nativeMode==0||transition.nativeMode==2)?transition.nativePhaseMs>=uint64_t(transition.duration):tick>=deadline)){presentedLayers=layerJson();presentedScreenWave=screenWaveJson();presentedParticles=particleOverlays.json();transition.active=false;resume();}
                 else if(!inputRegion.jumpQueued()&&(wait=="frame"||wait=="animation")&&tick>=deadline&&(!waitingScreenWave||screenWave.remainingWait()==0)&&(!pulseWaitLayer||!finiteLayerShakeBusy(*pulseWaitLayer))&&(!effectWaitLayer||!finiteEffectWaitBusy(*effectWaitLayer))){pulseWaitLayer.reset();resume();}else if(!inputRegion.jumpQueued()&&wait=="voice"&&(skipping||!voicePlaying()))resume();else if(!inputRegion.jumpQueued()&&(wait=="budget"||((skipping||(automatic&&!reveal.active()&&!voicePlaying()))&&wait=="input"&&tick>=deadline)))resume();
+#ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
+                stepNextScene();
+#endif
             }}
             else if(type=="auto"){automatic=!automatic;if(automatic&&wait=="input")deadline=tick+uint64_t(autoDelay);}
-            else if(type=="readSkip"){if(payload=="1"&&mode=="play"&&wait=="input"&&!choices.active()&&!opening.active()&&!paused&&!currentReadPoint.empty()&&readPoints.count(currentReadPoint)){automatic=false;readSkipHeld=skipping=true;reveal.finish();readFade.clear();deadline=tick;}}
+            else if(type=="readSkip"){if(payload=="1"&&mode=="play"&&wait=="input"&&!choices.active()&&!opening.active()&&!paused&&knownReadPoint()){automatic=false;readSkipHeld=skipping=true;reveal.finish();readFade.clear();deadline=tick;}}
             else if(type=="skip"){readSkipHeld=false;skipping=payload=="1"?true:payload=="0"?false:!skipping;if(skipping){reveal.finish();readFade.clear();deadline=tick;}}
             else if(type=="hide")hidden=!hidden;
             else if(type=="history"){if(mode=="play"||mode=="history"){mode=mode=="history"?"play":"history";resetHistorySession();historyChanged();havePlatformTime=false;}}
@@ -2171,6 +2301,7 @@ struct Runtime final:mahoyo::vm::Host {
             else if(type=="save"||type=="load"){try{int slot=payload.empty()?activeSlot:std::stoi(payload);if(type=="save")saveGame(slot);else loadGame(slot);}catch(const std::exception& e){notice=e.what();}}
             if(inputRegion.jumpQueued()&&!paused&&error.empty()){effectWaitLayer.reset();finishInputJump();}
             if(!inputRegion.jumpQueued()&&!paused&&error.empty()&&((wait=="movieReady"&&opening.state().prepared)||(wait=="movie"&&opening.state().status==mahoyo::movie::Status::Finished))){havePlatformTime=false;resume();}
+            if(!error.empty())stopNextScene();
             if(error.empty())sampleLayerPulses(); //A resumed script may change its quad at the same tick.
             for(const auto& p:layers)if(alphaRules.contains(p.first))mahoyo::alpha_rule::validate(alphaContext(p.second));
             waves.sample(tick,!paused&&mode!="history"&&wait!="transitionReady"&&wait!="movieReady");screenWave.sample(tick,!paused&&mode!="history"&&mode!="archive"&&wait!="transitionReady"&&wait!="movieReady");
@@ -2178,7 +2309,7 @@ struct Runtime final:mahoyo::vm::Host {
             for(const auto& pair:noise.states())if(layers.count(pair.first)){validateNoiseCallback(machine.get(),layers.at(pair.first));validateNoiseLayer(layers.at(pair.first),waves);}
             applyPendingLanguage();
             ++version;
-        }catch(const std::exception& e){error=e.what();++version;}
+        }catch(const std::exception& e){error=e.what();stopNextScene();++version;}
     }
     std::string layerJson() {
         std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(9)<<'[';
@@ -2193,13 +2324,18 @@ struct Runtime final:mahoyo::vm::Host {
     }
 #include "history_rewind.inc"
     std::string snapshot(bool historyPreview=false) {
+#ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
+        if(!historyPreview)captureSceneCheckpoint();
+#endif
         if(mode=="title")for(int i=0;i<6;++i){auto it=layers.find(10+i);if(it!=layers.end()){auto a=titleActionEnabled(titleAtlasRow(i))?1.:.4;it->second.alpha=a;it->second.baseAlpha=a;auto c=mahoyo::title_frontend::crop(i,i==mahoyo::title_frontend::defaultFocus(titleActionEnabled(2)));it->second.crop={c.x,c.y,c.w,c.h};}}
 
-        bool scheduled=(!paused&&error.empty()&&mode!="history"&&wait!="transitionReady"&&wait!="movieReady"&&((inputRegion.needsTick()|| !opening.active()&&(alphaRules.running()||particleOverlays.needsTimedUpdates()||waveScheduled()||globalShakeBusy()||layerShakeBusy()||intermission.needsTick()||musicNeedsTick()||windowFade.active()||(mode=="play"&&!hidden&&readFade.active())||reveal.active()||!fades.empty()||std::any_of(effects.begin(),effects.end(),[](const Effect& e){return !e.paused;})||!motions.empty()||!transforms.empty()||!shakes.empty()))||!audioFades.empty()||!pendingSounds.empty()||!pendingVolumeFades.empty()||wait=="frame"||wait=="animation"||wait=="transition"||wait=="budget"||(wait=="voice"&&(skipping||!voicePlaying()))||((skipping||(automatic&&(tick<deadline||!voicePlaying())))&&wait=="input")));int noiseWake=(!paused&&error.empty()&&(mode=="play"||mode=="teatime")&&!opening.active()&&wait!="transitionReady"&&wait!="movieReady")?noise.minimumPeriod():0;int nextTick=scheduled?16:noiseWake;tickBootstrapMs=nextTick?nextTick:16;if(!nextTick)havePlatformTime=false;
+        bool scheduled=(!paused&&error.empty()&&mode!="history"&&wait!="transitionReady"&&wait!="movieReady"&&((inputRegion.needsTick()|| !opening.active()&&(alphaRules.running()||particleOverlays.needsTimedUpdates()||waveScheduled()||globalShakeBusy()||layerShakeBusy()||intermission.needsTick()||musicNeedsTick()||windowFade.active()||(mode=="play"&&!hidden&&readFade.active())||reveal.active()||!fades.empty()||std::any_of(effects.begin(),effects.end(),[](const Effect& e){return !e.paused;})||!motions.empty()||!transforms.empty()||!shakes.empty()))||!audioFades.empty()||!pendingSounds.empty()||!pendingVolumeFades.empty()||wait=="frame"||wait=="animation"||wait=="transition"||wait=="budget"||(wait=="voice"&&(nextSceneActive||skipping||!voicePlaying()))||((nextSceneActive||skipping||(automatic&&(tick<deadline||!voicePlaying())))&&wait=="input")));int noiseWake=(!paused&&error.empty()&&(mode=="play"||mode=="teatime")&&!opening.active()&&wait!="transitionReady"&&wait!="movieReady")?noise.minimumPeriod():0;int nextTick=scheduled?16:noiseWake;tickBootstrapMs=nextTick?nextTick:16;if(!nextTick)havePlatformTime=false;
         const auto currentScreenWave=screenWaveJson();const auto currentParticles=particleOverlays.json();
         std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(9);
         s<<"{\"runtimeEpoch\":"<<quote(std::to_string(runtimeEpoch))<<",\"alphaRulePrepareAck\":"<<(alphaRules.pending()&&transition.active&&wait=="transitionReady"?quote(alphaRules.ack(transition.id,version)):"null")<<",\"windowMode\":"<<windowMode<<",\"windowAlphaFixed16\":"<<windowFade.currentFixed16()<<",\"windowVisible\":"<<(windowFade.visible()?"true":"false")<<",\"version\":"<<version<<",\"designWidth\":1920,\"designHeight\":1080,\"scene\":"<<quote(mode)<<",\"waiting\":"<<quote(wait)<<",\"error\":"<<quote(error)<<",\"notice\":"<<quote(notice)<<",\"automatic\":"<<(automatic?"true":"false")<<",\"skipping\":"<<(skipping?"true":"false")<<",\"revealing\":"<<(reveal.active()?"true":"false")<<",\"canSave\":"<<(canSaveNow()?"true":"false")<<",\"nextTickMs\":"<<nextTick<<",\"layers\":"<<layerJson();
         s<<",\"inputRegion\":"<<inputRegionJson();
+        s<<",\"storyUnlock\":"<<(storyUnlockOverride?"true":"false");
+        s<<",\"canReadingRewind\":"<<(!readingRewindTarget().empty()?"true":"false");
         if(!rewindFailure.empty())s<<",\"historyRewindError\":"<<quote(rewindFailure);
         s<<",\"text\":[";if(!hidden&&!paragraph.empty()&&mode=="play"&&!opening.active())s<<"{\"text\":"<<quote(paragraph)<<",\"visibleCharacters\":"<<reveal.visible()<<",\"nextGlyphAlpha8\":"<<reveal.nextAlpha8()<<",\"activeFrom\":"<<activeTextStart()<<",\"readFadeBase8\":"<<mahoyo::text::ReadFade::targetAlpha8<<",\"readFades\":"<<readFade.json()<<",\"cursor\":"<<(wait=="input"&&!reveal.active()&&!automatic&&!skipping?"true":"false")<<",\"cursorPage\":"<<(!historyMeta.rows.empty()&&historyMeta.rows.back().known&&historyMeta.rows.back().page?"true":"false")<<",\"alpha\":"<<windowFade.currentFixed16()/65536.<<",\"x\":300,\"y\":120,\"w\":1320,\"h\":840,\"fontSize\":52,\"color\":\"#ffffff\"}";
         s<<"],\"actions\":[";
@@ -2222,12 +2358,18 @@ struct Runtime final:mahoyo::vm::Host {
         s<<"],\"history\":"<<historyJson(historyPreview)<<",\"historyRevision\":"<<quote(std::to_string(historyRevision))<<",\"historyReplay\":"<<historyReplayJson();
         s<<",\"particles\":"<<currentParticles<<",\"movie\":"<<movieJson()<<",\"transition\":";
         if(transition.active){auto elapsed=transition.mode==1||wait=="transitionReady"?uint64_t(0):std::min(uint64_t(transition.duration),(transition.nativeMode==0||transition.nativeMode==2)?transition.nativePhaseMs:tick-transition.begin);double opacity=transition.mode==1?0:double(65536-(elapsed*65536)/uint64_t(transition.duration))/65536.;s<<"{\"id\":"<<transition.id<<",\"mode\":"<<transition.mode<<",\"nativeMode\":"<<transition.nativeMode<<",\"nativeStepMs\":"<<transition.nativeStepMs<<",\"durationMs\":"<<transition.duration<<",\"elapsedMs\":"<<elapsed<<",\"oldOpacity\":"<<(transition.maskId?1:opacity)<<",\"maskId\":"<<transition.maskId<<",\"mask\":"<<quote(transition.mask)<<",\"strength\":"<<transition.strength<<",\"progress256\":"<<mahoyo::effects::maskProgress(elapsed,transition.duration,transition.strength)<<",\"old\":{\"scene\":"<<quote(transition.sourceScene)<<",\"module\":"<<quote(transition.sourceModule)<<",\"language\":"<<quote(languageAssets.current())<<",\"designWidth\":1920,\"designHeight\":1080,\"layers\":"<<transition.layers<<",\"text\":"<<transition.text<<",\"movie\":"<<transition.movie<<",\"particles\":"<<transition.particles<<",\"screenWave\":"<<transition.screenWave<<"}}";}else s<<"null";
-        s<<",\"choice\":"<<choiceJson()<<",\"screenWave\":"<<currentScreenWave<<",\"gallery\":"<<galleryJson()<<",\"musicRoom\":"<<musicJson()<<",\"archive\":"<<archiveJson()<<",\"modal\":"<<intermissionJson()<<",\"sharedGeneration\":"<<sharedState.generation<<",\"preloads\":"<<preloadJson()<<",\"seenImageCount\":"<<seenImages.size()<<",\"trophyCount\":"<<trophies.size()<<",\"platinumUnlocked\":"<<(trophies.size()==26?"true":"false")<<",\"edition\":"<<quote(languageAssets.edition())<<",\"language\":"<<quote(languageAssets.current())<<",\"textLine\":"<<textLine<<",\"module\":"<<quote(machine?machine->moduleName():"")<<",\"instructions\":"<<(machine?machine->instructionsExecuted():0)<<",\"sourceLine\":"<<(machine?machine->sourceLine():0)<<",\"modulePc\":"<<(machine?machine->modulePc():0)<<",\"historyCaptureId\":"<<quote(!historyCaptureIds.empty()?std::to_string(historyCaptureIds.back()):"0")<<",\"canReadSkip\":"<<(!currentReadPoint.empty()&&readPoints.count(currentReadPoint)?"true":"false")<<",\"canReplayVoice\":"<<(!historyMeta.rows.empty()&&!historyMeta.rows.back().voices.empty()?"true":"false")<<'}';result=s.str();auto start=result.find("\"layers\":")+9,end=result.find(",\"text\":",start);presentedLayers=result.substr(start,end-start);start=end+8;end=result.find(",\"actions\":",start);presentedText=result.substr(start,end-start);presentedMovie=movieJson();presentedScene=mode;presentedModule=machine?machine->moduleName():"";presentedScreenWave=currentScreenWave;presentedParticles=currentParticles;return result;
+#ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
+        s<<",\"canNextScene\":"<<(canNextScene()?"true":"false")<<",\"nextSceneActive\":"<<(nextSceneActive?"true":"false")<<",\"nextSceneRevision\":"<<quote(nextSceneRevision())<<",\"canPreviousScene\":"<<(canPreviousScene()?"true":"false")<<",\"sceneCheckpointCount\":"<<sceneHistory.size()<<",\"sceneCheckpointBytes\":"<<sceneHistory.bytes()<<",\"sceneCheckpointRevision\":"<<quote(std::to_string(sceneHistoryRevision));
+#endif
+        s<<",\"choice\":"<<choiceJson()<<",\"screenWave\":"<<currentScreenWave<<",\"gallery\":"<<galleryJson()<<",\"musicRoom\":"<<musicJson()<<",\"archive\":"<<archiveJson()<<",\"modal\":"<<intermissionJson()<<",\"sharedGeneration\":"<<sharedState.generation<<",\"preloads\":"<<preloadJson()<<",\"seenImageCount\":"<<seenImages.size()<<",\"trophyCount\":"<<trophies.size()<<",\"platinumUnlocked\":"<<(trophies.size()==26?"true":"false")<<",\"edition\":"<<quote(languageAssets.edition())<<",\"language\":"<<quote(languageAssets.current())<<",\"textLine\":"<<textLine<<",\"module\":"<<quote(machine?machine->moduleName():"")<<",\"instructions\":"<<(machine?machine->instructionsExecuted():0)<<",\"sourceLine\":"<<(machine?machine->sourceLine():0)<<",\"modulePc\":"<<(machine?machine->modulePc():0)<<",\"historyCaptureId\":"<<quote(!historyCaptureIds.empty()?std::to_string(historyCaptureIds.back()):"0")<<",\"canReadSkip\":"<<(knownReadPoint()?"true":"false")<<",\"canReplayVoice\":"<<(!historyMeta.rows.empty()&&!historyMeta.rows.back().voices.empty()?"true":"false");
+        s<<",\"readProgress\":{\"modules\":"<<readProgress.executed.entries().size()<<",\"markedBytes\":"<<readProgress.executed.markedBytes()<<",\"confirmed\":"<<readProgress.confirmed.size()<<",\"persistenceBlocked\":"<<(readProgressBlocked?"true":"false")<<'}';
+        if(machine&&machine->executionBitmapEnabled()){const auto& b=machine->executionBitmap();s<<",\"executionBitmapDiagnostic\":{\"modules\":"<<b.entries().size()<<",\"markedBytes\":"<<b.markedBytes()<<",\"allocatedBytes\":"<<b.allocatedBytes()<<",\"pending\":"<<(machine->executionBitmapPending()?"true":"false")<<",\"dropped\":"<<machine->executionBitmapDropped()<<'}';}
+        s<<'}';result=s.str();auto start=result.find("\"layers\":")+9,end=result.find(",\"text\":",start);presentedLayers=result.substr(start,end-start);start=end+8;end=result.find(",\"actions\":",start);presentedText=result.substr(start,end-start);presentedMovie=movieJson();presentedScene=mode;presentedModule=machine?machine->moduleName():"";presentedScreenWave=currentScreenWave;presentedParticles=currentParticles;return result;
     }
 };
 const char* errorSnapshot(Runtime& runtime,const char* reason){
     //Do not recurse into snapshot/layerJson or discard VM/save state on a render guard failure.
-    runtime.error=reason;runtime.wait="error";runtime.automatic=false;runtime.skipping=false;runtime.havePlatformTime=false;std::ostringstream out;out.imbue(std::locale::classic());
+    runtime.error=reason;runtime.wait="error";runtime.automatic=false;runtime.skipping=false;runtime.stopNextScene();runtime.havePlatformTime=false;std::ostringstream out;out.imbue(std::locale::classic());
     out<<"{\"alphaRulePrepareAck\":null,\"windowMode\":"<<runtime.windowMode
        <<",\"windowAlphaFixed16\":0,\"windowVisible\":false,\"version\":"<<runtime.version
        <<",\"designWidth\":1920,\"designHeight\":1080,\"scene\":"<<quote(runtime.mode)
@@ -2259,8 +2401,22 @@ const char* invalid="{\"error\":\"Invalid runtime handle\"}";
 extern "C" uint64_t woh_create(const char* root) {std::lock_guard<std::mutex> lock(mutex);auto id=nextHandle++;runtimes[id]=std::make_unique<Runtime>(root);return id;}
 extern "C" uint64_t woh_create_configured(const char* root,const char* edition,const char* language) {std::lock_guard<std::mutex> lock(mutex);auto id=nextHandle++;runtimes[id]=std::make_unique<Runtime>(root,edition,language);return id;}
 extern "C" const char* woh_command(uint64_t id,const char* type,const char* payload) {std::lock_guard<std::mutex> lock(mutex);auto i=runtimes.find(id);if(i==runtimes.end())return invalid;if(std::string(type?type:"")=="historyPreview")return guardedSnapshot(*i->second,true);
-    if(std::string(type?type:"")=="historyRewind"){
-        try{auto replacement=i->second->rewindHistory(payload?payload:"");i->second->isolatedReplay=true;i->second=std::move(replacement);i->second->isolatedReplay=false;}
+#ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
+    if(std::string(type?type:"")=="previousScene"){
+        i->second->rewindFailure.clear();
+        try{auto replacement=i->second->previousScene(payload?payload:"");i->second->isolatedReplay=true;i->second=std::move(replacement);i->second->isolatedReplay=false;}
+        catch(const std::exception& e){i->second->notice="Unable to restore previous checkpoint.";i->second->rewindFailure=e.what();}
+        return guardedSnapshot(*i->second);
+    }
+    if(std::string(type?type:"")=="diagnosticSceneRestore"){
+        try{auto replacement=i->second->restoreSceneCheckpoint(payload?payload:"");i->second->isolatedReplay=true;i->second=std::move(replacement);i->second->isolatedReplay=false;}
+        catch(const std::exception& e){i->second->notice=std::string("Scene checkpoint restore rejected: ")+e.what();}
+        return guardedSnapshot(*i->second);
+    }
+#endif
+    if(std::string(type?type:"")=="historyRewind"||std::string(type?type:"")=="readingRewind"){
+        i->second->rewindFailure.clear();
+        try{auto replacement=std::string(type?type:"")=="readingRewind"?i->second->rewindPrevious(payload?payload:""):i->second->rewindHistory(payload?payload:"");i->second->isolatedReplay=true;i->second=std::move(replacement);i->second->isolatedReplay=false;}
         catch(const std::exception& error){i->second->notice="Unable to restore this history scene.";i->second->rewindFailure=error.what();}
         return guardedSnapshot(*i->second);
     }i->second->command(type?type:"",payload?payload:"");return guardedSnapshot(*i->second);}

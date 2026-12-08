@@ -3,6 +3,7 @@
 #include "PackedAssets.h"
 #include "HistoryFrontend.h"
 #include "SettingsMath.h"
+#include "SystemSound.h"
 #include <memory>
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
@@ -29,11 +30,13 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
 @interface MediaSession ()
 - (void)finishHistory:(BOOL)success;
 - (void)nextHistoryClip;
+- (void)clearSystemSounds;
 @end
 @implementation MediaSession {
     woh_ios::BgmDuck _bgmDuck;
     NSDictionary<NSString *,NSNumber *> *_volumeSettings; float _historyBaseGain,_movieBaseGain; int _historyActorSlot;
     NSURL *_root; NSDictionary *_files; NSString *_language;
+    NSMutableArray *_systemPlayers; NSUInteger _systemSlot; CFTimeInterval _lastSystemSoundTime; NSInteger _lastSystemSoundID; BOOL _systemSoundSuspended;
     AVAudioEngine *_engine; std::unique_ptr<woh_ios::PackedAssets> _packed;
     NSMutableDictionary<NSString *,AudioTrack *> *_tracks;
     NSString *_historyPair; NSArray<NSDictionary *> *_historyClips; NSUInteger _historyIndex;
@@ -46,7 +49,7 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
     id _endObserver,_failObserver,_interruptObserver;
 }
 - (instancetype)init {if((self=[super init])){
-    _tracks=[NSMutableDictionary new];_movieView=[MovieSurface new];_movieView.backgroundColor=UIColor.blackColor;_movieView.hidden=YES;
+    _tracks=[NSMutableDictionary new];_systemPlayers=[NSMutableArray arrayWithArray:@[NSNull.null,NSNull.null,NSNull.null,NSNull.null]];_lastSystemSoundID=-1;_movieView=[MovieSurface new];_movieView.backgroundColor=UIColor.blackColor;_movieView.hidden=YES;
     ((AVPlayerLayer *)_movieView.layer).videoGravity=AVLayerVideoGravityResizeAspect;
     [_movieView addGestureRecognizer:[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(skipMovie)]];
     __weak MediaSession *weakSelf=self;
@@ -54,7 +57,7 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
  }return self;}
 - (UIView *)movieView{return _movieView;}
 - (BOOL)allowed{return !_suspended&&!_interrupted;}
-- (void)interruption:(NSNotification *)n {if([n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue]==AVAudioSessionInterruptionTypeBegan)_interrupted=YES;else{_interrupted=NO;if(!_suspended&&_root)[AVAudioSession.sharedInstance setActive:YES error:NULL];}[self syncPlayback];}
+- (void)interruption:(NSNotification *)n {if([n.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue]==AVAudioSessionInterruptionTypeBegan){_interrupted=YES;[self clearSystemSounds];}else{_interrupted=NO;if(!_suspended&&_root)[AVAudioSession.sharedInstance setActive:YES error:NULL];}[self syncPlayback];}
 - (void)setSuspended:(BOOL)suspended {_suspended=suspended;_lastPoll=0;if(!suspended&&_root){[AVAudioSession.sharedInstance setCategory:AVAudioSessionCategoryPlayback mode:AVAudioSessionModeDefault options:0 error:NULL];[AVAudioSession.sharedInstance setActive:YES error:NULL];}[self syncPlayback];}
 - (void)syncPlayback {
     BOOL allow=[self allowed];for(AudioTrack *t in _tracks.allValues)if(t.player&&!t.finished){if(allow){if(!t.player.playing&&![t.player play])[self finishTrack:t success:NO reason:@"Cannot resume PCM playback"];}else [t.player pause];}
@@ -100,8 +103,20 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
 - (void)markActorSeen:(int)slot {if(slot<0||slot>=15)return;NSString *key=[NSString stringWithFormat:@"%d",slot];NSUserDefaults *d=NSUserDefaults.standardUserDefaults;NSMutableDictionary *seen=[[d dictionaryForKey:@"woh.voiceSeen"] mutableCopy]?:[NSMutableDictionary new];if(![seen[key] boolValue]){seen[key]=@YES;[d setObject:seen forKey:@"woh.voiceSeen"];}}
 - (float)trackGain:(AudioTrack *)t {NSString *cat=[self categoryForChannel:t.channel];float base=[self gain:t.baseGain category:cat];return [cat isEqual:@"voice"]?[self actorGain:base slot:[self actorSlot:t.path]]:base;}
 - (float)historyVoiceGain {return [self actorGain:[self gain:_historyBaseGain category:@"voice"] slot:_historyActorSlot];}
+- (void)clearSystemSounds {for(NSUInteger i=0;i<_systemPlayers.count;++i){id p=_systemPlayers[i];if(p!=NSNull.null)[(VorbisPlayer *)p stop];_systemPlayers[i]=NSNull.null;}_systemSlot=0;_lastSystemSoundID=-1;_lastSystemSoundTime=0;}
+- (void)setSystemSoundSuspended:(BOOL)suspended {_systemSoundSuspended=suspended;if(suspended)[self clearSystemSounds];}
+- (void)playSystemSound:(NSInteger)sound {
+ if(!_engine||!_packed||_systemSoundSuspended||_interrupted||sound<0||sound>=7)return;
+ float gain=[self gain:1 category:@"systemSE"];if(gain<=0)return;
+ CFTimeInterval now=CACurrentMediaTime();if(_lastSystemSoundID==sound&&now-_lastSystemSoundTime<.06)return;
+ auto name=woh_ios::systemSoundName((int)sound);VorbisPlayer *p=nil;
+ try{if(!_packed->contains(std::string(name)))return;p=[[VorbisPlayer alloc]initWithEngine:_engine range:_packed->range(std::string(name)) loop:NO region:nil error:NULL];}catch(const std::exception&){return;}
+ if(!p)return;NSUInteger slot=_systemSlot;id old=_systemPlayers[slot];if(old!=NSNull.null)[(VorbisPlayer *)old stop];_systemPlayers[slot]=p;
+ __weak MediaSession *weakSelf=self;__weak VorbisPlayer *weakPlayer=p;p.onFinished=^(BOOL success,NSString *reason){MediaSession *s=weakSelf;VorbisPlayer *finished=weakPlayer;if(s&&finished&&s->_systemPlayers[slot]==finished)s->_systemPlayers[slot]=NSNull.null;};
+ p.volume=gain;if(![p play]){[p stop];_systemPlayers[slot]=NSNull.null;return;}_systemSlot=(slot+1)%_systemPlayers.count;_lastSystemSoundTime=now;_lastSystemSoundID=sound;
+}
 - (void)setVolumeSettings:(NSDictionary<NSString *,NSNumber *> *)settings {
-    _volumeSettings=[settings copy];for(AudioTrack *t in _tracks.allValues)t.player.volume=[self trackGain:t];
+    _volumeSettings=[settings copy];for(id p in _systemPlayers)if(p!=NSNull.null)[(VorbisPlayer *)p setVolume:[self gain:1 category:@"systemSE"]];for(AudioTrack *t in _tracks.allValues)t.player.volume=[self trackGain:t];
     _retiring.player.volume=[self gain:woh_ios::fadeGain(_retireGain,_retireElapsed,_retireDuration) category:@"bgm"];
     _historyPlayer.volume=[self historyVoiceGain];_movie.volume=[self gain:_movieBaseGain category:@"movie"];
 }
@@ -198,6 +213,6 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
         [player seekToTime:CMTimeMake((int64_t)MIN(_seekTarget,_movieDuration),1000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL done){dispatch_async(dispatch_get_main_queue(),^{MediaSession *s=weakSelf;if(!s||s->_movie!=player||s->_seekActive!=serial)return;s->_seeking=NO;if(!done){[s movieError:@"Movie seek failed"];return;}s->_seekDone=serial;if(serial==s->_seekRequested)[s emitMovie:@"movieSeeked" payload:[s moviePayload]];});}];return;}
     [self syncPlayback];if(!_seeking&&!_moviePaused&&_seekDone==_seekRequested&&time-_lastPosition>=0.1){_lastPosition=time;[self emitMovie:@"moviePosition" payload:[self moviePayload]];}
 }
-- (void)close {++_generation;[self cancelHistory];[self stopMovie];[self clearRetiring];for(AudioTrack *t in _tracks.allValues){[t.player stop];}[_tracks removeAllObjects];[_engine stop];_engine=nil;_packed.reset();_root=nil;_files=nil;_lastPoll=0;_bgmDuck=woh_ios::BgmDuck{};}
+- (void)close {++_generation;[self clearSystemSounds];[self cancelHistory];[self stopMovie];[self clearRetiring];for(AudioTrack *t in _tracks.allValues){[t.player stop];}[_tracks removeAllObjects];[_engine stop];_engine=nil;_packed.reset();_root=nil;_files=nil;_lastPoll=0;_bgmDuck=woh_ios::BgmDuck{};}
 - (void)dealloc {if(_interruptObserver)[NSNotificationCenter.defaultCenter removeObserver:_interruptObserver];[self close];}
 @end

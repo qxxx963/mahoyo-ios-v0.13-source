@@ -17,7 +17,26 @@ std::string moduleFile(std::string name) {
 }
 }
 Machine::Machine(Host& host): host_(host), locals_(65536), strings_(4096),
-    scratch_(65536), stackCells_(1024), variables_(1280), globals_(4096), flags_(2048), globalFlags_(16384) {}
+    scratch_(65536), stackCells_(1024), variables_(1280), globals_(4096), flags_(2048), globalFlags_(16384) {
+#ifdef WOH_EXECUTION_BITMAP_DIAGNOSTICS
+    bitmapEnabled_=true;
+#endif
+}
+void Machine::resetExecutionBitmap(){executionBitmap_.clear();pendingBitmap_={};captureOperands_=false;operandBytes_=0;bitmapDropped_=0;}
+void Machine::enableExecutionBitmap(bool enabled){resetExecutionBitmap();bitmapEnabled_=enabled;}
+void Machine::commitBitmap(const BitmapSpan& span) noexcept {
+    if(!span.length)return;
+    try{if(host_.trackCompletedInstructions())host_.completedInstruction(span.identity,span.bits,span.start,span.length);}catch(...){++bitmapDropped_;}
+    if(!bitmapEnabled_)return;
+    try{if(!executionBitmap_.mark(span.module,span.bits,span.start,span.length))++bitmapDropped_;}
+    catch(...){++bitmapDropped_;} // diagnostics must not turn a successful opcode into an error
+}
+void Machine::identify(Module& module){
+    uint64_t hash=14695981039346656037ull;
+    for(size_t i=module.begin;i<module.end;++i){hash^=arena_[i];hash*=1099511628211ull;}
+    module.identity=ExecutionBitmap::key(module.name)+"#"+std::to_string(hash);
+}
+const std::string& Machine::moduleIdentity() const {return modules_.at(currentModule_).identity;}
 uint32_t Machine::word(const std::vector<uint8_t>& bytes, size_t at) {
     if (at > bytes.size() || bytes.size()-at < 4) throw Error("Truncated CHS dword");
     return uint32_t(bytes[at]) | uint32_t(bytes[at+1]) << 8 |
@@ -42,7 +61,7 @@ uint32_t Machine::load(const std::string& requested, bool references) {
     arena_.resize(begin);
     arena_.insert(arena_.end(), bytes.begin(), bytes.end());
     const uint32_t index = uint32_t(modules_.size());
-    modules_.push_back({name, uint32_t(begin), uint32_t(begin+bytes.size()), uint32_t(begin+code)});
+    modules_.push_back({name, uint32_t(begin), uint32_t(begin+bytes.size()), uint32_t(begin+code),{}});identify(modules_.back());
     size_t at = signature+4;
     const auto refs = word(bytes, at); at += 4;
     auto readName = [&]() {
@@ -66,6 +85,7 @@ uint32_t Machine::load(const std::string& requested, bool references) {
     return index;
 }
 void Machine::start(const std::string& module, uint32_t entryOffset) {
+    resetExecutionBitmap();
     arena_.clear(); modules_.clear(); exports_.clear(); stack_.clear(); frames_.clear(); scopes_.clear();
     std::fill(locals_.begin(),locals_.end(),0); std::fill(strings_.begin(),strings_.end(),0);
     std::fill(variables_.begin(),variables_.end(),0); std::fill(flags_.begin(),flags_.end(),0);
@@ -94,10 +114,11 @@ void Machine::rebindModuleStrings(const std::map<std::string,size_t>& prefixes) 
     }
     // Validate every loaded module before touching the live arena/PC/stack/frames.
     for(const auto& change:changes)std::copy(change.bytes.begin(),change.bytes.end(),arena_.begin()+change.begin);
+    for(auto& module:modules_)identify(module);
 }
 int32_t Machine::pop() { if(stack_.empty()) throw Error("VM evaluation stack underflow"); auto v=stack_.back(); stack_.pop_back(); return v; }
 int32_t Machine::peek(size_t depth) const { if(depth>=stack_.size()) throw Error("VM peek underflow"); return stack_[stack_.size()-1-depth]; }
-uint32_t Machine::readOperand() { auto v=word(arena_,pc_); pc_+=4; if(pc_>modules_.at(currentModule_).end) throw Error("Operand outside current module"); return v; }
+uint32_t Machine::readOperand() { auto v=word(arena_,pc_); pc_+=4; if(pc_>modules_.at(currentModule_).end) throw Error("Operand outside current module"); if(captureOperands_)operandBytes_+=4; return v; }
 uint32_t Machine::modulePc() const { return modules_.empty()?0:pc_-modules_.at(currentModule_).code; }
 const std::string& Machine::moduleName() const { static const std::string empty; return modules_.empty()?empty:modules_.at(currentModule_).name; }
 void Machine::jump(uint32_t address) {
@@ -121,7 +142,7 @@ void Machine::validateExternalTarget(uint32_t address) const {
     if(at!=address||word(arena_,address)>0xffff)throw Error("External jump is not a decoded instruction boundary");
 }
 uint32_t Machine::externalJump(uint32_t address) {
-    validateExternalTarget(address);const auto previous=pc_;pc_=address;flow_=Flow::Continue;return previous;
+    validateExternalTarget(address);pendingBitmap_={};const auto previous=pc_;pc_=address;flow_=Flow::Continue;return previous;
 }
 const std::vector<uint8_t>& Machine::memory(uint32_t address,size_t bytes,size_t& offset) const {
     const auto tag=address>>28; offset=address&0xfffffff;
@@ -161,7 +182,7 @@ void Machine::restoreShared(const std::vector<int32_t>& variables,const std::vec
     std::copy(variables.begin(),variables.end(),nextVariables.begin());std::copy(flags.begin(),flags.end(),nextFlags.begin());
     globals_.swap(nextVariables);globalFlags_.swap(nextFlags);
 }
-void Machine::resume(){if(flow_==Flow::Yield)flow_=Flow::Continue;}
+void Machine::resume(){if(flow_==Flow::Yield){commitBitmap(pendingBitmap_);pendingBitmap_={};flow_=Flow::Continue;}}
 void Machine::callExport(const std::string& name) {
     auto found=exports_.find(name); if(found==exports_.end()) throw Error("Unknown CHS export: "+name);
     pushFrame(false);
@@ -246,8 +267,20 @@ Flow Machine::execute(uint32_t op) {
 Flow Machine::run(size_t budget) {
     if(flow_!=Flow::Continue)return flow_;
     for(size_t i=0;i<budget;++i){const auto at=pc_;const auto name=moduleName();const auto base=modules_.at(currentModule_).code;uint32_t op=0;
-        try{op=readOperand();host_.trace(*this,op);++instructions_;flow_=execute(op);}
-        catch(const std::exception& e){std::ostringstream text;text<<name<<" +0x"<<std::hex<<(at-base)<<" op 0x"<<op<<" line "<<std::dec<<sourceLine_<<": "<<e.what();flow_=Flow::Halt;throw Error(text.str());}
+        const auto bits=modules_.at(currentModule_).end-base;
+        const bool track=bitmapEnabled_||host_.trackCompletedInstructions();
+        const auto identity=track?moduleIdentity():std::string{};
+        captureOperands_=track;operandBytes_=0;
+        try{op=readOperand();host_.trace(*this,op);++instructions_;flow_=execute(op);
+            captureOperands_=false;
+            if(track&&flow_!=Flow::Halt){
+                // Preserve origin before call/return/jump/module replacement, not the new PC.
+                try{BitmapSpan span{name,identity,bits,at-base,operandBytes_};
+                    if(flow_==Flow::Yield)pendingBitmap_=std::move(span);else commitBitmap(span);
+                }catch(...){++bitmapDropped_;}
+            }
+        }
+        catch(const std::exception& e){captureOperands_=false;pendingBitmap_={};std::ostringstream text;text<<name<<" +0x"<<std::hex<<(at-base)<<" op 0x"<<op<<" line "<<std::dec<<sourceLine_<<": "<<e.what();flow_=Flow::Halt;throw Error(text.str());}
         if(flow_!=Flow::Continue)return flow_;
     }
     return Flow::Continue;

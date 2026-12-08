@@ -95,6 +95,9 @@ std::filesystem::path temporaryPath(const std::filesystem::path& destination){
 void removeOwnTemporary(const std::filesystem::path& temporary) noexcept {std::error_code ignored;std::filesystem::remove(temporary,ignored);}
 }
 
+std::vector<uint8_t> encodeMemory(const Document& document){return encode(document);}
+Document decodeMemory(const std::vector<uint8_t>& bytes){return decode(bytes);}
+
 void writeAtomic(const std::filesystem::path& requested,const Document& document){
     // Encode and validate everything before any filesystem mutation.
     const auto bytes=encode(document);
