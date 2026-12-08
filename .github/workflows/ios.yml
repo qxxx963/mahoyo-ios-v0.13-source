@@ -88,6 +88,12 @@ jobs:
           /tmp/woh-pc-frontend-sprites
           clang++ -std=c++17 -O2 ios/DialogueFrameTests.cpp -o /tmp/woh-dialogue-frame
           /tmp/woh-dialogue-frame
+      - name: Verify reading panel, status icons and capture guards
+        run: |
+          for test in ReadingPanel ReadingMode ReadingCursor CaptureFrame; do
+            clang++ -std=c++17 -O2 "ios/${test}Tests.cpp" -o "/tmp/woh-${test}"
+            "/tmp/woh-${test}"
+          done
       - name: Verify native text parser and Ruby layout
         run: |
           clang++ -std=c++17 -O2 ios/NativeTextTests.cpp -o /tmp/woh-native-text

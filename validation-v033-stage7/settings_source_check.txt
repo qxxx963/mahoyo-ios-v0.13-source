@@ -1,1 +1,0 @@
-PASS: no old settings footer controls; explicit radio choice callback, read-color disabled, both renderer branches contain stage7 control metadata. Static source checks only.

@@ -216,6 +216,10 @@ struct Runtime final:mahoyo::vm::Host {
     std::filesystem::path root;
     bool isolatedReplay=false;
     uint64_t historyRowsAppended=0,runtimeEpoch=historyToken();
+    std::vector<uint64_t> historyCaptureIds; // volatile; never serialized
+    std::set<std::string> readPoints; // conservative, current process only
+    std::string currentReadPoint;
+    bool readSkipHeld=false;
     std::string rewindFailure;
     mahoyo::language::Assets languageAssets;
     std::unique_ptr<Machine> machine;
@@ -1050,6 +1054,7 @@ struct Runtime final:mahoyo::vm::Host {
     static int titleAtlasRow(int displayRow){return mahoyo::title_frontend::rows[displayRow];}
     bool titleActionEnabled(int i) const {if(i!=1&&i!=2)return true;std::error_code ec;if(i==1){for(int slot=1;slot<=mahoyo::save::ordinarySlotCount;++slot){ec.clear();if(std::filesystem::is_regular_file(savePath(slot),ec))return true;}ec.clear();return std::filesystem::is_regular_file(savePath(mahoyo::save::bookmarkSlot),ec);}return std::filesystem::is_regular_file(savePath(activeSlot),ec);}
     void title() {
+        if(readSkipHeld)skipping=false;readSkipHeld=false;currentReadPoint.clear();
         inputRegion.reset();inputJumpRelease=0;
         choices.reset();
         waitClock.clearRequest();
@@ -1098,11 +1103,11 @@ struct Runtime final:mahoyo::vm::Host {
         try {auto flow=machine->run(20000);if(flow==Flow::Halt){if(archiveReplay)openArchive(archiveReplay,archiveCheckpoint);else wait="end";}else if(flow==Flow::Continue){wait="budget";}captureWaitClock();++version;}
         catch(const std::exception& e){error=e.what();wait="error";++version;}
     }
-    void resume(bool interruptVoice=false) {if(inputRegion.jumpQueued()){effectWaitLayer.reset();finishInputJump();return;}if(!machine||wait=="error"||wait=="end")return;if(deferredVoice){if(paused||mode!="play"||(!interruptVoice&&!skipping&&voicePlaying()))return;auto next=std::move(*deferredVoice);deferredVoice.reset();startNormalVoice(next);}if(transition.mode==1)transition.active=false;wait.clear();waitingScreenWave=false;if(effectWaitLayer)queryEffectRegistry(*effectWaitLayer);effectWaitLayer.reset();machine->resume();pump();}
+    void resume(bool interruptVoice=false) {if(mode=="play"&&wait=="input"&&!reveal.active()&&!skipping&&!isolatedReplay&&!currentReadPoint.empty()&&readPoints.size()<32768)readPoints.insert(currentReadPoint);if(inputRegion.jumpQueued()){effectWaitLayer.reset();finishInputJump();return;}if(!machine||wait=="error"||wait=="end")return;if(deferredVoice){if(paused||mode!="play"||(!interruptVoice&&!skipping&&voicePlaying()))return;auto next=std::move(*deferredVoice);deferredVoice.reset();startNormalVoice(next);}if(transition.mode==1)transition.active=false;wait.clear();waitingScreenWave=false;if(effectWaitLayer)queryEffectRegistry(*effectWaitLayer);effectWaitLayer.reset();machine->resume();pump();}
     #include "input_runtime.inc"
     void historyChanged(){historyRevision=historyToken();cachedHistoryRevision=0;}
     void resetHistorySession(){historyReplay.reset();historyGeneration=historyToken();}
-    void clearHistory(){historyRowsAppended=0;history.clear();historySources.clear();historyMeta.clear();historyChanged();resetHistorySession();}
+    void clearHistory(){historyCaptureIds.clear();currentReadPoint.clear();if(readSkipHeld)skipping=false;readSkipHeld=false;historyRowsAppended=0;history.clear();historySources.clear();historyMeta.clear();historyChanged();resetHistorySession();}
     bool effectNoiseKeys(const mahoyo::effects::Clip& clip)const{return clip.propertiesMetadata&&mahoyo::effects::isSelected(clip,mahoyo::effects::AuxResourceAndScale)&&std::any_of(clip.frames.begin(),clip.frames.end(),[](const auto& f){return f.properties[11]!=-32766&&f.properties[11]!=-32767;});}
     void savedEffectNoise(Effect& e,int schema,const Layer& saved){if(schema<19){if(effectNoiseKeys(effectClips.at(e.clip)))throw mahoyo::save::Error("Legacy active/stopped effect lacks initial noise state");e.properties.decimalMode=saved.decimalMode;}try{mahoyo::noise::decode(e.properties.decimalMode);}catch(const std::exception&){throw mahoyo::save::Error("Invalid saved effect noise baseline");}}
     std::map<int,Effect> readStoppedEffectBases(std::istream& input,const std::map<int,Layer>& scene,const std::vector<Effect>& running,int schema){
@@ -1128,6 +1133,7 @@ struct Runtime final:mahoyo::vm::Host {
     }
     void appendHistory(const std::string& text,mahoyo::history::Row row,const std::string& raw){
         ++historyRowsAppended;
+        historyCaptureIds.push_back(historyToken());if(historyCaptureIds.size()>mahoyo::history::MaxRows)historyCaptureIds.erase(historyCaptureIds.begin());
         historySources.push_back({"",raw});if(historySources.size()>mahoyo::history::MaxRows)historySources.erase(historySources.begin());
         historyMeta.append(std::move(row));history.push_back(text);if(history.size()>mahoyo::history::MaxRows)history.erase(history.begin());historyChanged();
     }
@@ -1154,7 +1160,7 @@ struct Runtime final:mahoyo::vm::Host {
         for(size_t i=0;i<history.size();++i){if(i)out<<',';const auto& r=historyMeta.rows[i];
             out<<"{\"index\":"<<i<<",\"text\":"<<quote(history[i])<<",\"metadataKnown\":"<<(r.known?"true":"false")<<",\"rewindAvailable\":"<<(r.known&&historySources.size()==history.size()?"true":"false")<<",\"leadingBreaks\":"<<r.leadingBreaks<<",\"startsGroup\":"<<(r.startsGroup?"true":"false")<<",\"endsGroup\":"<<(r.endsGroup?"true":"false")<<",\"initialItalic\":"<<(r.initialItalic?"true":"false")<<",\"fontSize\":48,\"fontColor\":\"#ffffff\",\"wait\":"<<(r.wait?"true":"false")<<",\"page\":"<<(r.page?"true":"false")<<",\"style\":"<<r.style<<",\"voices\":[";
             for(size_t j=0;j<r.voices.size();++j){if(j)out<<',';const auto& v=r.voices[j];out<<"{\"active\":"<<(v.active?"true":"false")<<",\"backend\":"<<v.backend<<",\"name\":"<<quote(v.name)<<",\"volume\":"<<v.volume<<",\"pan\":"<<v.pan<<",\"variant\":"<<v.variant<<",\"actorId\":"<<mahoyo::history::actorId(v.name)<<",\"available\":"<<(historyVoiceAvailable(v)?"true":"false")<<'}';}
-            out<<"]}";
+            out<<"],\"captureId\":"<<quote(i<historyCaptureIds.size()?std::to_string(historyCaptureIds[i]):"0")<<'}';
         }
         out<<']';cachedHistory=out.str();cachedHistoryRevision=historyRevision;return cachedHistory;
     }
@@ -1344,9 +1350,9 @@ struct Runtime final:mahoyo::vm::Host {
         auto candidate=seenImages;candidate.insert(name);std::ostringstream rows;rows<<"WOHSEEN1\n";for(const auto& item:candidate)rows<<std::quoted(item)<<'\n';
         auto bytes=rows.str();mahoyo::save::Document document;document.hostExtra.assign(bytes.begin(),bytes.end());mahoyo::save::writeAtomic(seenPath(),document);seenImages.swap(candidate);
     }
-    void saveGame(int slot,bool bookmark=false) {
+    void saveGame(int slot,bool bookmark=false,bool quick=false) {
         if(isolatedReplay)throw mahoyo::save::Error("Replay cannot write save slots");
-        if(!mahoyo::save::validSlot(slot,bookmark))throw mahoyo::save::Error("Invalid save slot");
+        if(!mahoyo::save::validSlot(slot,bookmark,quick))throw mahoyo::save::Error("Invalid save slot");
         if(!canSaveNow())throw mahoyo::save::Error("Save is available after the current transition");
         if(!flushShared())throw mahoyo::save::Error(notice);
         mahoyo::save::Document document;document.vm=machine->saveState();document.history=history;document.text=paragraph;document.textLine=uint32_t(textLine);document.hidden=hidden;
@@ -1396,10 +1402,10 @@ struct Runtime final:mahoyo::vm::Host {
         mahoyo::host_state20::write(effectData,hostState,activeEffectIds,layerIds);
         mahoyo::language::writeTextState(effectData,{languageAssets.edition(),languageAssets.current(),paragraphSources,historySources});
         auto extra=effectData.str();document.hostExtra.assign(extra.begin(),extra.end());
-        std::filesystem::create_directories(savePath(slot).parent_path());mahoyo::save::writeAtomic(savePath(slot),document);if(!bookmark)activeSlot=slot;notice="Saved";
+        std::filesystem::create_directories(savePath(slot).parent_path());mahoyo::save::writeAtomic(savePath(slot),document);if(!bookmark&&!quick)activeSlot=slot;notice="Saved";
     }
-    void loadGame(int slot,bool bookmark=false) {
-        if(!mahoyo::save::validSlot(slot,bookmark))throw mahoyo::save::Error("Invalid save slot");
+    void loadGame(int slot,bool bookmark=false,bool quick=false) {
+        if(!mahoyo::save::validSlot(slot,bookmark,quick))throw mahoyo::save::Error("Invalid save slot");
         std::error_code missing;
         if(!std::filesystem::exists(savePath(slot),missing)&&!missing){notice="No saved game was found.";return;}
         const auto document=mahoyo::save::read(savePath(slot));auto candidate=std::make_unique<Machine>(*this);candidate->loadState(document.vm);
@@ -1530,14 +1536,14 @@ struct Runtime final:mahoyo::vm::Host {
         restoredNoise.reconcile(noiseConfiguration(restored,restoredWaves,candidate.get()));
         if(useShared)candidate->restoreShared(sharedState.variables,sharedState.flags);
         else{sharedState={restoredCommonGeneration,candidate->sharedVariables(),candidate->sharedFlags()};sharedLoaded=restoredCommonGeneration!=0;sharedWritePending=true;}
-        intermission.reset();opening.stop();alphaRules.remove(-1);pendingEffectCaptures.clear();frameOverrides=std::move(restoredFrames);resetGlobalShake();machine=std::move(candidate);layers=std::move(restored);preloads=std::move(restoredPreloads);preloadsDirty=true;paragraph=std::move(restoredText);paragraphSources=std::move(restoredLanguage.paragraph);historySources=std::move(restoredLanguage.history);paragraphItalic=restoredParagraphItalic;fontCarryItalic=restoredFontCarry!=0;history=std::move(restoredHistory);textLine=int(document.textLine);hidden=document.hidden;
+        intermission.reset();opening.stop();alphaRules.remove(-1);pendingEffectCaptures.clear();frameOverrides=std::move(restoredFrames);resetGlobalShake();machine=std::move(candidate);layers=std::move(restored);preloads=std::move(restoredPreloads);preloadsDirty=true;paragraph=std::move(restoredText);paragraphSources=std::move(restoredLanguage.paragraph);historySources=std::move(restoredLanguage.history);paragraphItalic=restoredParagraphItalic;fontCarryItalic=restoredFontCarry!=0;history=std::move(restoredHistory);historyCaptureIds.assign(history.size(),0);currentReadPoint.clear();readSkipHeld=false;textLine=int(document.textLine);hidden=document.hidden;
         choices.reset();historyMeta=std::move(restoredHistoryMeta);historyChanged();resetHistorySession();
         waitClock=restoredWaitClock;inputRegion.restore(restoredInput);inputJumpRelease=0;
         windowFade.reset(restoredWindowVisible,restoredWindowAlpha);windowMode=restoredWindowMode;pendingWindowMode.reset();
         reveal.reset(paragraph,tick,true);readFade.clear();
         screenWave=std::move(restoredScreen);waitingScreenWave=false;wavePlatformSeen=false;
         archiveReplay=restoredArchive;archiveSelected=restoredArchive;archiveCheckpoint=restoredCheckpoint;
-        mode="play";wait="input";transition.active=false;error.clear();cancelLayer(-1);stoppedEffectBases=std::move(restoredEffectBases);layerPulseCache=restoredPulseCache;noise=std::move(restoredNoise);waves=std::move(restoredWaves);effects=std::move(restoredEffects);resetEffectRegistry();registeredEffectIds=std::move(restoredHost20.registeredEffects);particleOverlays=std::move(restoredParticles);randomState=restoredHost20.randomState;automatic=false;skipping=false;deadline=tick+uint64_t(autoDelay);resetAudio();if(!bookmark)activeSlot=slot;
+        mode="play";wait="input";transition.active=false;error.clear();cancelLayer(-1);stoppedEffectBases=std::move(restoredEffectBases);layerPulseCache=restoredPulseCache;noise=std::move(restoredNoise);waves=std::move(restoredWaves);effects=std::move(restoredEffects);resetEffectRegistry();registeredEffectIds=std::move(restoredHost20.registeredEffects);particleOverlays=std::move(restoredParticles);randomState=restoredHost20.randomState;automatic=false;skipping=false;deadline=tick+uint64_t(autoDelay);resetAudio();if(!bookmark&&!quick)activeSlot=slot;
         for(const auto& a:document.audio){sound(a.name,a.channel,a.loop);audio.back().volume=a.volume;audio.back().pan=hostSchema>=21?restoredAudioPans.at(a.channel):64;}
         if(restoredIntermission){intermission.restoreReady(++intermissionGeneration,restoredIntermission);mode="teatime";wait="teatime";havePlatformTime=false;}
         if(flushShared())notice="Loaded";++version;
@@ -1790,7 +1796,10 @@ struct Runtime final:mahoyo::vm::Host {
         case 0x201:for(int i=0;i<5;++i)vm.pop();return Flow::Continue;
         case 0x140: {
             if(vm.peek()==0)throw mahoyo::vm::Error("Unsupported null dialogue pointer; native history flush is a separate operation");
-            auto text=vm.popString();const auto rawText=text;const size_t paragraphBefore=paragraph.size();const size_t oldActive=activeTextStart();auto voice=vm.popString();int style=vm.pop(),waitFlag=vm.pop(),pageFlag=vm.pop();
+            auto text=vm.popString();const auto rawText=text;
+            // Exact execution point and raw source reference, not translated glyphs.
+            currentReadPoint=rawText.size()<=512?vm.moduleName()+":"+std::to_string(vm.modulePc())+":"+rawText:std::string{};
+            if(readSkipHeld&&(!skipping||currentReadPoint.empty()||!readPoints.count(currentReadPoint))){readSkipHeld=false;skipping=false;}const size_t paragraphBefore=paragraph.size();const size_t oldActive=activeTextStart();auto voice=vm.popString();int style=vm.pop(),waitFlag=vm.pop(),pageFlag=vm.pop();
             (void)voice;
             //140 has its own native scene-prepare subjob. Our already prepared
             //CPU text path consumes that barrier here;200 uses the GL ack.
@@ -2021,6 +2030,8 @@ struct Runtime final:mahoyo::vm::Host {
             if(type=="language"){notice.clear();if(!mahoyo::language::supported(languageAssets.edition(),payload)){pendingLanguage.clear();notice="Language not available in this edition.";}else{pendingLanguage=payload;applyPendingLanguage();}++version;return;}
             if(type=="particlesReady"){particleOverlays.acknowledge(version,payload,tick,paused);return;}
             notice.clear();
+            // Release is valid even after a choice or mode switch interrupts a hold.
+            if(type=="readSkip"&&payload=="0"){if(readSkipHeld)skipping=false;readSkipHeld=false;++version;return;}
             if(type=="backupPrepare"||type=="progressImport"||type=="slotDeleted"){
                 try{if(!paused&&mode!="title")throw mahoyo::save::Error("Save transfer requires a paused game");
                     if(type=="backupPrepare"){if(!flushShared())return;saveTransferHadActiveSlot=std::filesystem::exists(savePath(activeSlot));notice="Save backup ready.";}
@@ -2028,12 +2039,12 @@ struct Runtime final:mahoyo::vm::Host {
                     else{refreshImportedProgress();notice="Imported progress refreshed.";}
                 }catch(const std::exception&){notice="Save transfer preparation failed.";}++version;return;
             }
-            if(inputRegion.restricted()&&(type=="advance"||type=="auto"||type=="skip"||type=="hide"||type=="history"||type=="title"||type=="action"||type=="load"||type=="bookmarkSave"||type=="bookmarkLoad"||type=="movieSkip"))return;
+            if(inputRegion.restricted()&&(type=="advance"||type=="auto"||type=="skip"||type=="hide"||type=="history"||type=="title"||type=="action"||type=="load"||type=="bookmarkSave"||type=="bookmarkLoad"||type=="quickSave"||type=="quickLoad"||type=="replayVoice"||type=="readSkip"||type=="movieSkip"))return;
             if(type=="inputUiReady"||type=="inputJumpReleased"||type=="inputPointer"||type=="inputCancel"){
                 inputCommand(type,payload);++version;return;
             }
             if(type=="choiceSelect"){selectChoice(payload);return;}
-            if(choices.active()&&(type=="advance"||type=="skip"||type=="auto"))return;
+            if(choices.active()&&(type=="advance"||(type=="skip"&&payload!="0")||type=="auto"))return;
             if((mode=="gallery"||mode=="music")&&(type=="action"||type=="advance"||type=="auto"||type=="skip"||type=="hide"||type=="history"||type=="title")){++version;return;}
             if(intermission.active()&&(type=="action"||type=="advance"||type=="auto"||type=="skip"||type=="hide"||type=="history"||type=="title")){++version;return;}
             if(type=="modalAction"){
@@ -2141,9 +2152,21 @@ struct Runtime final:mahoyo::vm::Host {
                 else if(!inputRegion.jumpQueued()&&(wait=="frame"||wait=="animation")&&tick>=deadline&&(!waitingScreenWave||screenWave.remainingWait()==0)&&(!pulseWaitLayer||!finiteLayerShakeBusy(*pulseWaitLayer))&&(!effectWaitLayer||!finiteEffectWaitBusy(*effectWaitLayer))){pulseWaitLayer.reset();resume();}else if(!inputRegion.jumpQueued()&&wait=="voice"&&(skipping||!voicePlaying()))resume();else if(!inputRegion.jumpQueued()&&(wait=="budget"||((skipping||(automatic&&!reveal.active()&&!voicePlaying()))&&wait=="input"&&tick>=deadline)))resume();
             }}
             else if(type=="auto"){automatic=!automatic;if(automatic&&wait=="input")deadline=tick+uint64_t(autoDelay);}
-            else if(type=="skip"){skipping=payload=="1"?true:payload=="0"?false:!skipping;if(skipping){reveal.finish();readFade.clear();deadline=tick;}}
+            else if(type=="readSkip"){if(payload=="1"&&mode=="play"&&wait=="input"&&!choices.active()&&!opening.active()&&!paused&&!currentReadPoint.empty()&&readPoints.count(currentReadPoint)){automatic=false;readSkipHeld=skipping=true;reveal.finish();readFade.clear();deadline=tick;}}
+            else if(type=="skip"){readSkipHeld=false;skipping=payload=="1"?true:payload=="0"?false:!skipping;if(skipping){reveal.finish();readFade.clear();deadline=tick;}}
             else if(type=="hide")hidden=!hidden;
             else if(type=="history"){if(mode=="play"||mode=="history"){mode=mode=="history"?"play":"history";resetHistorySession();historyChanged();havePlatformTime=false;}}
+            // The port keeps the quick slot outside the 120 ordinary slots and the bookmark.
+            else if(type=="quickSave"||type=="quickLoad"){
+                try{if(!payload.empty())throw mahoyo::save::Error("Invalid quick save payload");
+                    if(mode!="play"||choices.active()||opening.active()||inputRegion.restricted()||!machine||!canSaveNow())throw mahoyo::save::Error("Quick save/load is unavailable at this point");
+                    if(type=="quickSave")saveGame(mahoyo::save::quickSlot,false,true);else loadGame(mahoyo::save::quickSlot,false,true);
+                }catch(const std::exception& e){notice=e.what();}
+            }
+            else if(type=="replayVoice"&&mode=="play"&&wait=="input"&&!choices.active()&&!opening.active()&&payload.empty()){
+                // Replay the last available current history clip; do not replay an unrelated older line.
+                if(!historyMeta.rows.empty()){const auto& row=historyMeta.rows.back();for(auto it=row.voices.rbegin();it!=row.voices.rend();++it){if(!historyVoiceAvailable(*it))continue;auto v=*it;sound(v.name,"voice",false);audio.back().volume=v.volume/100.;audio.back().pan=v.pan;break;}}
+            }
             else if(type=="bookmarkSave"||type=="bookmarkLoad"){try{if(!payload.empty())throw mahoyo::save::Error("Invalid bookmark payload");if(type=="bookmarkSave"){if(mode!="play")throw mahoyo::save::Error("Bookmark requires gameplay");saveGame(mahoyo::save::bookmarkSlot,true);}else if(mode=="title"||mode=="play")loadGame(mahoyo::save::bookmarkSlot,true);else throw mahoyo::save::Error("Bookmark cannot be opened here");}catch(const std::exception& e){notice=e.what();}}
             else if(type=="save"||type=="load"){try{int slot=payload.empty()?activeSlot:std::stoi(payload);if(type=="save")saveGame(slot);else loadGame(slot);}catch(const std::exception& e){notice=e.what();}}
             if(inputRegion.jumpQueued()&&!paused&&error.empty()){effectWaitLayer.reset();finishInputJump();}
@@ -2199,7 +2222,7 @@ struct Runtime final:mahoyo::vm::Host {
         s<<"],\"history\":"<<historyJson(historyPreview)<<",\"historyRevision\":"<<quote(std::to_string(historyRevision))<<",\"historyReplay\":"<<historyReplayJson();
         s<<",\"particles\":"<<currentParticles<<",\"movie\":"<<movieJson()<<",\"transition\":";
         if(transition.active){auto elapsed=transition.mode==1||wait=="transitionReady"?uint64_t(0):std::min(uint64_t(transition.duration),(transition.nativeMode==0||transition.nativeMode==2)?transition.nativePhaseMs:tick-transition.begin);double opacity=transition.mode==1?0:double(65536-(elapsed*65536)/uint64_t(transition.duration))/65536.;s<<"{\"id\":"<<transition.id<<",\"mode\":"<<transition.mode<<",\"nativeMode\":"<<transition.nativeMode<<",\"nativeStepMs\":"<<transition.nativeStepMs<<",\"durationMs\":"<<transition.duration<<",\"elapsedMs\":"<<elapsed<<",\"oldOpacity\":"<<(transition.maskId?1:opacity)<<",\"maskId\":"<<transition.maskId<<",\"mask\":"<<quote(transition.mask)<<",\"strength\":"<<transition.strength<<",\"progress256\":"<<mahoyo::effects::maskProgress(elapsed,transition.duration,transition.strength)<<",\"old\":{\"scene\":"<<quote(transition.sourceScene)<<",\"module\":"<<quote(transition.sourceModule)<<",\"language\":"<<quote(languageAssets.current())<<",\"designWidth\":1920,\"designHeight\":1080,\"layers\":"<<transition.layers<<",\"text\":"<<transition.text<<",\"movie\":"<<transition.movie<<",\"particles\":"<<transition.particles<<",\"screenWave\":"<<transition.screenWave<<"}}";}else s<<"null";
-        s<<",\"choice\":"<<choiceJson()<<",\"screenWave\":"<<currentScreenWave<<",\"gallery\":"<<galleryJson()<<",\"musicRoom\":"<<musicJson()<<",\"archive\":"<<archiveJson()<<",\"modal\":"<<intermissionJson()<<",\"sharedGeneration\":"<<sharedState.generation<<",\"preloads\":"<<preloadJson()<<",\"seenImageCount\":"<<seenImages.size()<<",\"trophyCount\":"<<trophies.size()<<",\"platinumUnlocked\":"<<(trophies.size()==26?"true":"false")<<",\"edition\":"<<quote(languageAssets.edition())<<",\"language\":"<<quote(languageAssets.current())<<",\"textLine\":"<<textLine<<",\"module\":"<<quote(machine?machine->moduleName():"")<<",\"instructions\":"<<(machine?machine->instructionsExecuted():0)<<",\"sourceLine\":"<<(machine?machine->sourceLine():0)<<",\"modulePc\":"<<(machine?machine->modulePc():0)<<'}';result=s.str();auto start=result.find("\"layers\":")+9,end=result.find(",\"text\":",start);presentedLayers=result.substr(start,end-start);start=end+8;end=result.find(",\"actions\":",start);presentedText=result.substr(start,end-start);presentedMovie=movieJson();presentedScene=mode;presentedModule=machine?machine->moduleName():"";presentedScreenWave=currentScreenWave;presentedParticles=currentParticles;return result;
+        s<<",\"choice\":"<<choiceJson()<<",\"screenWave\":"<<currentScreenWave<<",\"gallery\":"<<galleryJson()<<",\"musicRoom\":"<<musicJson()<<",\"archive\":"<<archiveJson()<<",\"modal\":"<<intermissionJson()<<",\"sharedGeneration\":"<<sharedState.generation<<",\"preloads\":"<<preloadJson()<<",\"seenImageCount\":"<<seenImages.size()<<",\"trophyCount\":"<<trophies.size()<<",\"platinumUnlocked\":"<<(trophies.size()==26?"true":"false")<<",\"edition\":"<<quote(languageAssets.edition())<<",\"language\":"<<quote(languageAssets.current())<<",\"textLine\":"<<textLine<<",\"module\":"<<quote(machine?machine->moduleName():"")<<",\"instructions\":"<<(machine?machine->instructionsExecuted():0)<<",\"sourceLine\":"<<(machine?machine->sourceLine():0)<<",\"modulePc\":"<<(machine?machine->modulePc():0)<<",\"historyCaptureId\":"<<quote(!historyCaptureIds.empty()?std::to_string(historyCaptureIds.back()):"0")<<",\"canReadSkip\":"<<(!currentReadPoint.empty()&&readPoints.count(currentReadPoint)?"true":"false")<<",\"canReplayVoice\":"<<(!historyMeta.rows.empty()&&!historyMeta.rows.back().voices.empty()?"true":"false")<<'}';result=s.str();auto start=result.find("\"layers\":")+9,end=result.find(",\"text\":",start);presentedLayers=result.substr(start,end-start);start=end+8;end=result.find(",\"actions\":",start);presentedText=result.substr(start,end-start);presentedMovie=movieJson();presentedScene=mode;presentedModule=machine?machine->moduleName():"";presentedScreenWave=currentScreenWave;presentedParticles=currentParticles;return result;
     }
 };
 const char* errorSnapshot(Runtime& runtime,const char* reason){

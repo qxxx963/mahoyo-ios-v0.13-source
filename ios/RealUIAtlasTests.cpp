@@ -1,6 +1,8 @@
 // Optional host test against a user's local original data00000.hfa. No game art shipped.
 #include "PackedAssets.h"
 #include "ReadingCursor.h"
+#include "ReadingMode.h"
+#include "ReadingPanel.h"
 #include "PCFrontendLayout.h"
 #include "PCMenuLayout.h"
 #include "WikFrontend.h"
@@ -17,7 +19,7 @@ static void check(PackedAssets& assets,const std::string& name,int w,int h,const
  std::cout<<name<<" "<<w<<"x"<<h<<" crops="<<rectangles.size()<<" OK\n";
 }
 int main(int argc,char**argv){if(argc!=2){std::cerr<<"Usage: real-ui-tests DIRECTORY_CONTAINING_HFA\n";return 2;}try{
- PackedAssets a(argv[1]);for(bool page:{false,true}){std::vector<CanvasRect> cells;for(unsigned frame=0;frame<40;++frame){auto c=reading_cursor::cell(page,frame);cells.push_back({double(c.x),double(c.y),double(c.w),double(c.h)});}auto c=reading_cursor::cell(page,0);check(a,page?"pageBreak_a.cbg":"lineBreak_a.cbg",c.atlasW,c.atlasH,cells);}check(a,"conf_sbar2.cbg",384,64,{configVoiceRailCrop(false),configVoiceRailCrop(true)});check(a,"face_cursor.cbg",248,124);
+ PackedAssets a(argv[1]);check(a,"modepanel_window.cbg",1920,104,{{0,0,1920,104}});for(auto lang:{"zc","zt","ja","en"}){std::vector<CanvasRect> cells;for(unsigned i=0;i<8;++i)for(int st=0;st<5;++st){auto r=reading_panel::crop(i,reading_panel::State(st));cells.push_back({r.x,r.y,r.w,r.h});}check(a,std::string("mode_panel_btn_")+lang+".cbg",1872,340,cells);}check(a,"mode_disp.cbg",432,80,{{0,0,78,78},{88,0,78,78},{176,0,78,78},{264,0,78,78},{352,0,78,78}});check(a,"mode_ring_0.cbg",176,176,{{0,0,176,176}});check(a,"mode_ring_1.cbg",176,176,{{0,0,176,176}});for(bool page:{false,true}){std::vector<CanvasRect> cells;for(unsigned frame=0;frame<40;++frame){auto c=reading_cursor::cell(page,frame);cells.push_back({double(c.x),double(c.y),double(c.w),double(c.h)});}auto c=reading_cursor::cell(page,0);check(a,page?"pageBreak_a.cbg":"lineBreak_a.cbg",c.atlasW,c.atlasH,cells);}check(a,"conf_sbar2.cbg",384,64,{configVoiceRailCrop(false),configVoiceRailCrop(true)});check(a,"face_cursor.cbg",248,124);
  check(a,"title_bg1.cbg",1920,1080);check(a,"title_since.cbg",196,17,{{0,0,196,17}});
  std::vector<CanvasRect> titleCells;for(int i=0;i<6;++i)for(bool focus:{false,true}){auto r=mahoyo::title_frontend::crop(i,focus);titleCells.push_back({double(r.x),double(r.y),double(r.w),double(r.h)});}for(std::string lang:{"zc","zt","ja","en"}){check(a,"title_titlelogo_"+lang+".cbg",952,303);check(a,"title_menu_"+lang+".cbg",991,1068,titleCells);}
  std::vector<CanvasRect> faces;for(int i=0;i<15;++i)faces.push_back(knifeVoicePortrait(i));check(a,"back_cv.cbg",840,648,faces);check(a,"title_menu_zc.cbg",991,1068);check(a,"conf_manual1_zc.cbg",1736,840);check(a,"mu_text1_b_select_zc.cbg",1072,1024);

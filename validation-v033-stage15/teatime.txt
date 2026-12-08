@@ -1,1 +1,0 @@
-TEATIME: 109 state/timing checks passed

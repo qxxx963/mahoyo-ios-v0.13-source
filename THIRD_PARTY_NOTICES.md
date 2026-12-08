@@ -61,3 +61,15 @@ The iOS build fetches Xiph.Org libogg 1.3.6 and libvorbis 1.3.7 (BSD-style licen
 ### iOS v0.14.1 native local resource importer
 
 The iOS build statically links the x86-only Capstone 5.0.3 instruction decoder, fixed to upstream Git commit `5cca00533dadfe53181f1de3525f859769f69b65` in `ios/CapstoneDependency.cmake` (BSD-style and LLVM notices). Upstream license files are copied into the IPA as `capstone-LICENSE.txt` and `capstone-LLVM-LICENSE.txt`. It is used only to decode instructions for the restricted, data-only metadata interpreter ported from the original Android implementation, not to run the Windows executable. No original game data is bundled.
+
+## knife archive geometry
+`ios/ArchiveKnifeGeometry.h` and `ios/ArchiveShelf.h` adapt the Switch archive object table and gap positions from [AuroraWright/knife](https://github.com/AuroraWright/knife), commit af4559300e35cb2502f87cc9e918edec7d2d151b, under MPL-2.0. Modified source is included; [license](licenses/knife-MPL-2.0.txt). PC texture dimensions are independently measured. Other code retains its applicable license. No game content is redistributed.
+
+## v0.32 knife frontend rules
+`ios/KnifeFrontendGeometry.h` adapts layout anchors, timing and opacity formulas from knife at commit af4559300e35cb2502f87cc9e918edec7d2d151b (witch/conf.rs, cg.rs, sound.rs, menu.rs, backlog.rs, save.rs and text.rs). It is provided under MPL-2.0; see `licenses/knife-MPL-2.0.txt`. Save/backlog atlas crop values in `ios/PCFrontendLayout.h` also reference those implementations. Steam-specific metadata and native sizes are independently checked.
+
+## v0.33 stage5 settings behavior
+The BGM ducking envelope in `ios/SettingsMath.h` references the documented behavior in knife's `knife/src/game/records.rs` (`witch_duck`), at commit af4559300e35cb2502f87cc9e918edec7d2d151b (MPL-2.0, `licenses/knife-MPL-2.0.txt`). The iOS frontend retains its existing linear percentage mixer, and its text and audio settings layout is not a verified PC coordinate reconstruction.
+
+## v0.33 stage15 tea time layout
+The tea time geometry/state crop adaptation in `ios/PCFrontendLayout.h` references AuroraWright/knife (MPL-2.0, same commit and license above). PC music table data is independently checked against the supplied unpacked PC executable. Tea time layout is a Switch reference, not verified PC coordinates.

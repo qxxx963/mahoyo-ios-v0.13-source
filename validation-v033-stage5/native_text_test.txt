@@ -1,1 +1,0 @@
-Native text parser, UTF-16 reveal, Ruby placement, wrap and scroll checks passed

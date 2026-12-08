@@ -1,5 +1,0 @@
-Files /tmp/st12/mahoyo-ios-v0.33-stage12/ios/Info.plist and /tmp/st13/mahoyo-ios-v0.33-stage13/ios/Info.plist differ
-Files /tmp/st12/mahoyo-ios-v0.33-stage12/ios/PCFrontendLayout.h and /tmp/st13/mahoyo-ios-v0.33-stage13/ios/PCFrontendLayout.h differ
-Files /tmp/st12/mahoyo-ios-v0.33-stage12/ios/PCFrontendLayoutTests.cpp and /tmp/st13/mahoyo-ios-v0.33-stage13/ios/PCFrontendLayoutTests.cpp differ
-Files /tmp/st12/mahoyo-ios-v0.33-stage12/ios/RealUIAtlasTests.cpp and /tmp/st13/mahoyo-ios-v0.33-stage13/ios/RealUIAtlasTests.cpp differ
-Files /tmp/st12/mahoyo-ios-v0.33-stage12/ios/main.mm and /tmp/st13/mahoyo-ios-v0.33-stage13/ios/main.mm differ

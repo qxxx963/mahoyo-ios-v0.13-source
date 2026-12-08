@@ -10,9 +10,9 @@ This repository and the distributed APK contain none of the original game's imag
 
 **[Download the latest APK](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/mahoyo-unofficial.apk)**
 
-## Separate iOS port preview
+## iOS v0.33 Stage 28 / Build 359 — current source package
 
-An experimental iOS 18 port is maintained in [`ios/`](ios/), with its current build and limitations documented in [`IOS-START-HERE.md`](IOS-START-HERE.md). The iOS target does **not** include Steam sign-in, Steam downloads, or the Android JavaSteam layer; v0.14.1 adds an experimental on-device installer for the user’s own complete Steam 1.1 game directory (WoH.exe and HFA); desktop-prepared data remains supported. The Android app described below is a separate project path.
+This cleaned source archive contains the current iOS port and its shared runtime, plus the upstream Android project. Start with [iOS setup and build instructions (Chinese)](IOS-START-HERE.md) and [Stage 28 release notes](V033-STAGE28.md). The iOS target is ARM64, iOS 18+, and does not include Steam sign-in or downloading. Use your own game resources. Xcode build and device behavior remain unverified.
 
 ## What you need
 
@@ -79,5 +79,3 @@ This is an unofficial project, not affiliated with the game’s publisher or Val
 
 Original project source code is [MIT licensed](LICENSE). [Third-party components](THIRD_PARTY_NOTICES.md) retain their own licenses. Game content, translations and the demonstration screenshot are not covered by the project license.
 
-### iOS v0.19 (real HFA UI atlases)
-See [iOS upgrade notes](IOS-START-HERE.md). The latest version validates UI atlas dimensions and crops against user-provided local assets, with no game assets bundled. This is not yet a pixel-identical PC UI or an iOS-tested release.

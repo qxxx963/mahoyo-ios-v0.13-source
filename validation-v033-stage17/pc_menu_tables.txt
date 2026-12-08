@@ -1,5 +1,0 @@
-ja 0x2dfb38 PASS
-zt 0x2dfc88 PASS
-zc 0x2e0008 PASS
-en 0x2dfa58 PASS
-PASS: four localized tables, seven atlas source rows, seven message IDs. Legacy anchor assertion remains unresolved.

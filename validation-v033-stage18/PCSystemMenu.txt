@@ -1,2 +1,0 @@
-16 modal pause combinations and parent/child pause ownership passed
-PC system menu state machine, interruption, disabled input, 9 ordered GPU sprites, atlas UV isolation, 16:9 input and reduced motion passed
