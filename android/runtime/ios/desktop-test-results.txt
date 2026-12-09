@@ -1,0 +1,11 @@
+test_cbg_dimensions_and_truncation (test_prepare.PrepareTests.test_cbg_dimensions_and_truncation) ... ok
+test_mzp_dimensions (test_prepare.PrepareTests.test_mzp_dimensions) ... ok
+test_bad_wrapper_and_unsafe_name (test_media.MediaTests.test_bad_wrapper_and_unsafe_name) ... ok
+test_copy_range (test_media.MediaTests.test_copy_range) ... ok
+test_packed_media_without_ffmpeg (test_media.MediaTests.test_packed_media_without_ffmpeg) ... Preparing local media 0/2
+ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.003s
+
+OK

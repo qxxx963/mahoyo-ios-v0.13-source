@@ -1,0 +1,57 @@
+Mahoyo v0.13 Linux validation
+No Apple SDK / Xcode available; no IPA or iOS device execution.
+New CMake Debug host build: 12 portable C++ tests (assertions enabled).
+Internal ctest changing into directory: /tmp/woh-v013-host
+Test project /tmp/woh-v013-host
+      Start 23: mahoyo_ios_mask_tests
+ 1/12 Test #23: mahoyo_ios_mask_tests ................   Passed    0.01 sec
+      Start 24: mahoyo_ios_hw_range_tests
+ 2/12 Test #24: mahoyo_ios_hw_range_tests ............   Passed    0.00 sec
+      Start 25: mahoyo_ios_metal_math_tests
+ 3/12 Test #25: mahoyo_ios_metal_math_tests ..........   Passed    0.01 sec
+      Start 26: mahoyo_ios_advanced_render_tests
+ 4/12 Test #26: mahoyo_ios_advanced_render_tests .....   Passed    0.01 sec
+      Start 27: mahoyo_ios_particle_geometry_tests
+ 5/12 Test #27: mahoyo_ios_particle_geometry_tests ...   Passed    0.00 sec
+      Start 28: mahoyo_ios_local_effect_tests
+ 6/12 Test #28: mahoyo_ios_local_effect_tests ........   Passed    0.01 sec
+      Start 29: mahoyo_ios_window_render_tests
+ 7/12 Test #29: mahoyo_ios_window_render_tests .......   Passed    0.01 sec
+      Start 30: mahoyo_ios_history_frontend_tests
+ 8/12 Test #30: mahoyo_ios_history_frontend_tests ....   Passed    0.00 sec
+      Start 31: mahoyo_ios_native_text_tests
+ 9/12 Test #31: mahoyo_ios_native_text_tests .........   Passed    0.00 sec
+      Start 32: mahoyo_ios_extra_tests
+10/12 Test #32: mahoyo_ios_extra_tests ...............   Passed    0.00 sec
+      Start 33: mahoyo_ios_settings_tests
+11/12 Test #33: mahoyo_ios_settings_tests ............   Passed    0.00 sec
+      Start 34: mahoyo_ios_window_wave_tests
+12/12 Test #34: mahoyo_ios_window_wave_tests .........   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 12
+
+Total Test time (real) =   0.08 sec
+
+test_bad_wrapper_and_unsafe_name (test_media.MediaTests.test_bad_wrapper_and_unsafe_name) ... ok
+test_copy_range (test_media.MediaTests.test_copy_range) ... ok
+test_packed_media_without_ffmpeg (test_media.MediaTests.test_packed_media_without_ffmpeg) ... Preparing local media 0/2
+ok
+test_cbg_dimensions_and_truncation (test_prepare.PrepareTests.test_cbg_dimensions_and_truncation) ... ok
+test_mzp_dimensions (test_prepare.PrepareTests.test_mzp_dimensions) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.003s
+
+OK
+
+Reused v0.10 Runtime integration build: SHA-256 comparison of runtime (61 files), tests (89), data (5), dependencies (11) all identical. Not a fresh Runtime compile.
+Internal ctest changing into directory: /tmp/woh-v010-host
+Test project /tmp/woh-v010-host
+    Start 14: mahoyo_runtime_api_tests
+1/1 Test #14: mahoyo_runtime_api_tests .........   Passed    4.20 sec
+
+100% tests passed, 0 tests failed out of 1
+
+Total Test time (real) =   4.20 sec
+
+Plist and YAML parsed successfully. No Objective-C++ / Metal compilation performed.

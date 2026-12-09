@@ -5,8 +5,8 @@
 #include <vector>
 namespace woh_ios {
 inline constexpr size_t warmMaxImages=16;
-inline constexpr size_t warmCacheBudgetBytes=48u*1024u*1024u;
-inline constexpr size_t warmMaxImageBytes=16u*1024u*1024u;
+inline constexpr size_t warmCacheBudgetBytes=64u*1024u*1024u;
+inline constexpr size_t warmMaxImageBytes=48u*1024u*1024u;
 inline bool validWarmName(const std::string&s){return !s.empty()&&s.size()<=4096&&s!="."&&s!=".."&&s.find_first_of("/\\:")==std::string::npos&&s.find('\0')==std::string::npos;}
 // Native image-hint naming follows Android PreparedImages.variant. Range hints are
 // only expanded for very small bounded ranges: a single native range can contain thousands of images.

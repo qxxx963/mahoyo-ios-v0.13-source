@@ -1,0 +1,1 @@
+1125 CG zoom/pan/visible atlas checks passed; fade and swipe boundaries passed

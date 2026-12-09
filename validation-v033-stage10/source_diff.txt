@@ -1,0 +1,15 @@
+ADDED V033-STAGE10.md
+ADDED validation-v033-stage10/ExtraFrontend.txt
+ADDED validation-v033-stage10/PCFrontendLayout.txt
+ADDED validation-v033-stage10/PCFrontendSprites.txt
+ADDED validation-v033-stage10/pc_gallery.txt
+ADDED validation-v033-stage10/real_atlas.txt
+ADDED validation-v033-stage10/runtime.txt
+ADDED validation-v033-stage10/verify_pc_gallery.py
+MODIFIED ios/ExtraPanel.mm
+MODIFIED ios/GameOverlay.mm
+MODIFIED ios/Info.plist
+MODIFIED ios/PCFrontendLayout.h
+MODIFIED ios/PCFrontendLayoutTests.cpp
+MODIFIED ios/PCFrontendSpritesTests.cpp
+MODIFIED ios/RealUIAtlasTests.cpp

@@ -16,6 +16,11 @@ public:
  bool contains(const std::string& name)const;
  std::vector<uint8_t> read(const std::string& name,size_t cap=128*1024*1024)const;
  mahoyo::assets::Image image(const std::string& primary,const std::string& alias="")const;
+ // Decode with bounded box sampling suitable for a single Metal texture.
+ mahoyo::assets::Image imageForTexture(const std::string& primary,const std::string& alias="",
+                                        uint32_t *sampleOut=nullptr,
+                                        uint32_t *sourceWidthOut=nullptr,
+                                        uint32_t *sourceHeightOut=nullptr)const;
  void extract(const std::string& name,const std::filesystem::path& target,size_t skip=0)const;
 };
 }

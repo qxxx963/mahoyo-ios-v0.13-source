@@ -1,0 +1,19 @@
+SHA256 4475cc2f212776868deb6ddd3830390c8693a4172b8835c67608d17ab5463ada
+0x228530 back_title_ja.cbg OK
+0x228558 back_title_en.cbg OK
+0x228580 back_title_zc.cbg OK
+0x2285a8 back_title_zt.cbg OK
+0x2285d0 qload_frame_ja.cbg OK
+0x2285f8 qload_frame_en.cbg OK
+0x228620 qload_frame_zc.cbg OK
+0x228648 qload_frame_zt.cbg OK
+0x228670 04_02_help_ja_2.cbg OK
+0x228698 04_02_help_en_2.cbg OK
+0x2286c0 04_02_help_zc_2.cbg OK
+0x2286e8 04_02_help_zt_2.cbg OK
+0x228710 back_win.cbg OK
+0x228730 back_cursor.cbg OK
+0x228750 back_cv.cbg OK
+0x228768 voice_icon.cbg OK
+0x228788 scroll_bar.cbg OK
+PASS 17 resource-name strings; not layout verification

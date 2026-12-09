@@ -1,0 +1,9 @@
+[ 16%] Built target mahoyo_vm
+[ 91%] Built target woh_runtime
+[ 95%] Building CXX object CMakeFiles/mahoyo_runtime_api_tests.dir/tests/runtime_api_tests.cpp.o
+gmake[3]: *** wait: No child processes.  Stop.
+gmake[3]: *** Waiting for unfinished jobs....
+gmake[3]: *** wait: No child processes.  Stop.
+gmake[2]: *** [CMakeFiles/Makefile2:1623: CMakeFiles/mahoyo_runtime_api_tests.dir/all] Error 2
+gmake[1]: *** [CMakeFiles/Makefile2:1630: CMakeFiles/mahoyo_runtime_api_tests.dir/rule] Terminated
+gmake: *** [Makefile:681: mahoyo_runtime_api_tests] Terminated

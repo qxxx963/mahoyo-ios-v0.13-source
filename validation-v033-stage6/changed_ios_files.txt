@@ -1,0 +1,8 @@
+ios/SettingsPanel.h
+ios/SettingsPanel.mm
+ios/main.mm
+ios/GameOverlay.mm
+ios/PCFrontendLayout.h
+ios/PCFrontendLayoutTests.cpp
+ios/RealUIAtlasTests.cpp
+ios/Info.plist

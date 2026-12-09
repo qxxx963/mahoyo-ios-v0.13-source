@@ -1,0 +1,1 @@
+PASS: settings-only apply/cancel paths removed; centered reset and back in both render paths; change and close callbacks wired (static source checks).

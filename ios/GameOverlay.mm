@@ -168,7 +168,7 @@ static void FitArt(UIImage *image,CGRect r){if(!image||image.size.width<=0||imag
  auto rect=[](CGRect r){return woh_ios::CanvasRect{r.origin.x,r.origin.y,r.size.width,r.size.height};};
  auto label=[&](NSString *text,woh_ios::CanvasRect r,CGFloat size,BOOL enabled,NSTextAlignment align){if(text.length)d.full([self frontendLabel:text size:size rect:r enabled:enabled alignment:align paper:NO cyan:NO],r);};
  if(tea){/* The runtime already draws the tea background. */}
- else if(extra){d.full(_art[@"background"],{0,0,1920,1080});auto l=mahoyo::title_frontend::logo,c=mahoyo::title_frontend::since;d.full(_art[@"titleLogo"],{double(l.x),double(l.y),double(l.w),double(l.h)});d.full(_art[@"titleSince"],{double(c.x),double(c.y),double(c.w),double(c.h)});}
+ else if(extra){d.full(_art[@"background"],{0,0,1920,1080});auto l=woh_ios::extraMenuLogoRect();auto c=mahoyo::title_frontend::since;d.full(_art[@"titleLogo"],l);d.full(_art[@"titleSince"],{double(c.x),double(c.y),double(c.w),double(c.h)});}
  else if(choice)d.solid({0,0,1920,1080},0,0,0,.25);
  else {d.solid({0,0,1920,1080},.025,.045,.075,.96);d.full(_art[@"background"],{0,0,1920,1080},true);}
  if(gallery){auto r=woh_ios::galleryDecorationRect(0);d.art(_art[@"cgGrass1"],{r.x,0,r.w,r.h+r.y},{0,-r.y,r.w,r.h+r.y},{0,0,r.w,r.h});d.full(_art[@"cgGrass2"],woh_ios::galleryDecorationRect(1));}
@@ -274,7 +274,7 @@ static void FitArt(UIImage *image,CGRect r){if(!image||image.size.width<=0||imag
  BOOL teaWhite=[_artStyle isEqual:@"teatimeWhite"],tea=teaWhite||[_artStyle isEqual:@"teatime"];
  // Paint an opaque base before fading foreground art, including while the
  // title resources are still decoding. This also shields an in-flight title frame.
- if(stableMenu){BOOL extraBase=[_artStyle isEqual:@"extra"];CGContextSetFillColorWithColor(c,(extraBase?[UIColor colorWithRed:.87 green:.86 blue:.83 alpha:1]:[UIColor colorWithRed:.025 green:.045 blue:.075 alpha:1]).CGColor);CGContextFillRect(c,CGRectMake(0,0,1920,1080));if(extraBase){FitArt(_art[@"background"],CGRectMake(0,0,1920,1080));auto l=mahoyo::title_frontend::logo,cr=mahoyo::title_frontend::since;[_art[@"titleLogo"] drawInRect:CGRectMake(l.x,l.y,l.w,l.h)];[_art[@"titleSince"] drawInRect:CGRectMake(cr.x,cr.y,cr.w,cr.h)];}}
+ if(stableMenu){BOOL extraBase=[_artStyle isEqual:@"extra"];CGContextSetFillColorWithColor(c,(extraBase?[UIColor colorWithRed:.87 green:.86 blue:.83 alpha:1]:[UIColor colorWithRed:.025 green:.045 blue:.075 alpha:1]).CGColor);CGContextFillRect(c,CGRectMake(0,0,1920,1080));if(extraBase){FitArt(_art[@"background"],CGRectMake(0,0,1920,1080));auto l=woh_ios::extraMenuLogoRect();auto cr=mahoyo::title_frontend::since;[_art[@"titleLogo"] drawInRect:CGRectMake(l.x,l.y,l.w,l.h)];[_art[@"titleSince"] drawInRect:CGRectMake(cr.x,cr.y,cr.w,cr.h)];}}
  if(slotScene&&_extraArtPending){CGContextRestoreGState(c);return;}
  double fade=tea?_runtimeOpacity:([_artStyle isEqual:@"history"]?1.:woh_ios::motionProgress(_motion.ms,woh_ios::pcMenuEntryMs));
  double saveEntryElapsed=fade*woh_ios::pcSaveEntryMs;

@@ -98,11 +98,17 @@ inline CanvasRect configResetRect(){return {656,921,608,88};}
 // Native PC manual art; destination is a provisional centered placement.
 inline CanvasRect configManualRect(){return {92,180,1736,840};}
 inline CanvasRect configBackRect(){return {1696,0,208,72};}
-// Port visual adjustment: preserve the 612x106 atlas aspect at 75% scale,
-// but use the title's first-row center and 88px rhythm. The tap width remains
-// 612px; height uses the row stride so adjacent tap targets never overlap.
-inline CanvasRect extraMenuDisplayRect(int row){if(row<0||row>=4)return {};auto b=mahoyo::title_frontend::button(row);constexpr double w=612.*.75,h=106.*.75;return {960.-w/2,b.y+b.h/2.-h/2,w,h};}
-inline CanvasRect extraMenuHitRect(int row){if(row<0||row>=4)return {};auto b=mahoyo::title_frontend::button(row);return {654.,b.y+b.h/2.-44.,612.,88.};}
+// Extra: center the four rows in the lower content area, between the
+// original title logo bottom and the footer top, not the entire canvas.
+// Keep the original atlas aspect, 88px rhythm and nonoverlapping hit targets.
+inline constexpr double extraMenuAreaTop=mahoyo::title_frontend::logo.y+mahoyo::title_frontend::logo.h;
+inline constexpr double extraMenuAreaBottom=mahoyo::title_frontend::since.y;
+inline constexpr double extraMenuCenterY=(extraMenuAreaTop+extraMenuAreaBottom)/2.,extraMenuRowStride=88.;
+inline constexpr double extraMenuRowCenter(int row){return extraMenuCenterY+(row-1.5)*extraMenuRowStride;}
+inline CanvasRect extraMenuDisplayRect(int row){if(row<0||row>=4)return {};constexpr double w=612.*.75,h=106.*.75;return {960.-w/2,extraMenuRowCenter(row)-h/2,w,h};}
+inline CanvasRect extraMenuHitRect(int row){if(row<0||row>=4)return {};return {654.,extraMenuRowCenter(row)-44.,612.,88.};}
+// Use the main title logo position throughout the Extra transition.
+inline CanvasRect extraMenuLogoRect(){auto l=mahoyo::title_frontend::logo;return {double(l.x),double(l.y),double(l.w),double(l.h)};}
 inline CanvasRect extraMenuCrop(int row,bool pressed){if(row<0||row>=4)return {0,0,0,0};return {0.,pressed?552.+106.*row:106.*row,612.,106.};}
 // PC EXE RVA 0x10c9b0: 137x60, x=137*column, y=2/58/114.
 inline CanvasRect musicControlCrop(int column,bool active,bool pressed=false){if(column<0||column>=5)return {};return {137.*column,pressed?114.:(active?58.:2.),137.,60.};}

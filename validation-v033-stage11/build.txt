@@ -1,0 +1,29 @@
+[  4%] Building CXX object runtime/vm/CMakeFiles/mahoyo_vm.dir/machine_state.cpp.o
+[  8%] Building CXX object runtime/vm/CMakeFiles/mahoyo_vm.dir/arithmetic_jit.cpp.o
+[ 12%] Building CXX object runtime/vm/CMakeFiles/mahoyo_vm.dir/machine.cpp.o
+[ 16%] Linking CXX static library libmahoyo_vm.a
+[ 16%] Built target mahoyo_vm
+[ 29%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/save_store.cpp.o
+[ 29%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/runtime_api.cpp.o
+[ 29%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/asset_codecs.cpp.o
+[ 33%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/text.cpp.o
+[ 37%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/effects.cpp.o
+[ 41%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/movie.cpp.o
+[ 45%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/global_shake.cpp.o
+[ 50%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/layer_shake.cpp.o
+[ 54%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/window_fade.cpp.o
+[ 58%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/shared_state.cpp.o
+[ 62%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/teatime.cpp.o
+[ 66%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/wave.cpp.o
+[ 70%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/screen_wave.cpp.o
+[ 75%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/choices.cpp.o
+[ 79%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/focus_line.cpp.o
+[ 83%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/fall_note.cpp.o
+[ 87%] Building CXX object runtime/CMakeFiles/woh_runtime.dir/particle_overlay.cpp.o
+[ 91%] Linking CXX static library libwoh_runtime.a
+[ 91%] Built target woh_runtime
+[ 95%] Building CXX object CMakeFiles/mahoyo_runtime_api_tests.dir/tests/runtime_api_tests.cpp.o
+gmake[3]: *** [CMakeFiles/mahoyo_runtime_api_tests.dir/build.make:79: CMakeFiles/mahoyo_runtime_api_tests.dir/tests/runtime_api_tests.cpp.o] Terminated
+gmake[2]: *** [CMakeFiles/Makefile2:1623: CMakeFiles/mahoyo_runtime_api_tests.dir/all] Terminated
+gmake[1]: *** [CMakeFiles/Makefile2:1630: CMakeFiles/mahoyo_runtime_api_tests.dir/rule] Terminated
+gmake: *** [Makefile:681: mahoyo_runtime_api_tests] Terminated

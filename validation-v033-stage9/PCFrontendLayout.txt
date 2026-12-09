@@ -1,0 +1,7 @@
+Settings radio states, native language art, text rows and touch bounds passed
+Centered reset and top-right back touch bounds passed
+Voice 15 cells, native crops, non-overlapping touch regions and exact slider roundtrip passed
+PC music transport, page anchors, state crops and non-overlap passed
+PC 56 tracks: 24/24/8, exact grid and wrap passed
+v0.21 paged music/Archive/choice and history canvas bounds passed
+120 slots / 6 pages / independent bookmark; verified atlas crop bounds, config tabs, music buttons and slider mapping passed

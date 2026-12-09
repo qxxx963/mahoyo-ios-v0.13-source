@@ -1,0 +1,24 @@
+Mahoyo iOS v0.14 host validation
+User confirmed v0.13 was installed/launched and did not crash. Import failure cause not confirmed with runtime logs.
+Changes: local resource import status, coordinated import, fixed profile, split metadata preparation, video extraction.
+Synthetic HFA MP4 stream extraction passed (1048593 bytes)
+PackedAssets tests passed
+test_bad_wrapper_and_unsafe_name (test_media.MediaTests.test_bad_wrapper_and_unsafe_name) ... ok
+test_copy_range (test_media.MediaTests.test_copy_range) ... ok
+test_packed_media_without_ffmpeg (test_media.MediaTests.test_packed_media_without_ffmpeg) ... Preparing local media 0/2
+ok
+test_split_skips_video_but_preserves_map (test_media.MediaTests.test_split_skips_video_but_preserves_map) ... Preparing local media 0/1
+Preparing local media 0/1
+ok
+test_cbg_dimensions_and_truncation (test_prepare.PrepareTests.test_cbg_dimensions_and_truncation) ... ok
+test_mzp_dimensions (test_prepare.PrepareTests.test_mzp_dimensions) ... ok
+test_split_does_not_copy_archives (test_prepare.PrepareTests.test_split_does_not_copy_archives) ... Copying data00000.hfa
+ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.003s
+
+OK
+Python syntax: PASS
+Plist, workflow YAML, source profile: PASS
+Not verified: Xcode v0.14 build, Objective-C++ UI/import integration, actual iOS folder permissions and storage behavior, full legitimate Steam preparation, Windows dependency setup and actual video playback. Synthetic video test verifies bytes, not decoding.

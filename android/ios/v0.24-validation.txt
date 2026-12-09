@@ -1,0 +1,38 @@
+PASS: scene/style gate, 420 gallery positions, 56 track positions, page crops, highlights and music controls
+PASS: 1001 slider positions and inverse mapping, subpixel filled rail, UV cell isolation, 12 save slots, aspect fit and invalid sprite rejection
+PASS: scene/style gate, 420 gallery positions, 56 track positions, page crops, highlights and music controls
+PASS: 1001 slider positions and inverse mapping, subpixel filled rail, UV cell isolation, 12 save slots, aspect fit and invalid sprite rejection
+v0.21 paged music/Archive/choice and history canvas bounds passed
+12 preserved slots / 4 pages; verified atlas crop bounds, config tabs, music buttons and slider mapping passed
+PC system menu state machine, interruption, disabled input, 9 ordered GPU sprites, atlas UV isolation, 16:9 input and reduced motion passed
+PC menu timing, stagger, easing, reverse endpoints, page motion, input gate and 24 atlas state crops passed
+PC system menu: 6 visible source rows (bookmark row included), normal/disabled bounds, draw anchors and touch mapping passed
+Centered canvas, aspect fit and touch mapping passed
+History group, payload, gain and WIK image/grid checks passed
+Extra resource, 28 atlas crops and command boundary tests passed
+settings math and bounded prefetch passed
+Dialogue ornament reconstruction passed
+PASS: 70 actual decoded images; 496 nonempty bounded crops
+test_bad_wrapper_and_unsafe_name (test_media.MediaTests.test_bad_wrapper_and_unsafe_name) ... ok
+test_copy_range (test_media.MediaTests.test_copy_range) ... ok
+test_packed_media_without_ffmpeg (test_media.MediaTests.test_packed_media_without_ffmpeg) ... Preparing local media 0/2
+ok
+test_split_skips_video_but_preserves_map (test_media.MediaTests.test_split_skips_video_but_preserves_map) ... Preparing local media 0/1
+Preparing local media 0/1
+ok
+test_cbg_dimensions_and_truncation (test_prepare.PrepareTests.test_cbg_dimensions_and_truncation) ... ok
+test_mzp_dimensions (test_prepare.PrepareTests.test_mzp_dimensions) ... ok
+test_split_does_not_copy_archives (test_prepare.PrepareTests.test_split_does_not_copy_archives) ... Copying data00000.hfa
+ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.004s
+
+OK
+-- Detecting CXX compile features - done
+-- Configuring done (0.2s)
+-- Generating done (0.1s)
+-- Build files have been written to: /tmp/v24-host
+
+Info.plist and workflow YAML parsed successfully.
+Limitations: Linux only; no Objective-C++/Apple SDK compilation, no real GPU rendering or scroll performance validation. Original PC layout/animation approximations retained.
