@@ -27,6 +27,7 @@ float4 sourceTexel(int2 xy,int2 lo,int2 hi,constant Params &p,texture2d<float> i
  return c;
 }
 bool containsPixel(float2 pixel,float4 rect){return all(pixel>=rect.xy)&&all(pixel<rect.zw);}
+float2 logicalPixel(float2 pixel,uint width,uint height){return pixel*float2(1920.f/max(1u,width),1080.f/max(1u,height));}
 float patchAlpha(float2 pixel,constant Params &p,texture2d<float> atlas,float initial){
  constexpr sampler repeatLinear(coord::normalized,address::repeat,filter::linear);
  float a=initial;for(int i=0;i<p.patchCount&&i<8;++i){float4 r=p.patchDst[i],s=p.patchSrc[i];if(containsPixel(pixel,float4(min(r.xy,r.zw),max(r.xy,r.zw)))){float2 uv=(s.xy+(pixel-r.xy)/(r.zw-r.xy)*(s.zw-s.xy))/float(p.atlasSide);a=atlas.sample(repeatLinear,uv).a;}}return a;
@@ -41,22 +42,22 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
  // the selected cell so filtering never picks up the adjacent button state.
  if(p.kind==15)return image.sample(linearSampler,clamp(in.uv,p.bounds.xy,p.bounds.zw))*p.opacity;
  if(p.kind==10||p.kind==13){
-   float4 d=image.read(uint2(in.position.xy));
-   if(p.kind==10)return float4(d.rgb,min(d.a,windowMask(in.position.xy,p,atlas)));
-   float t=patchAlpha(in.position.xy,p,atlas,0.f)*p.windowColor.a,a=t+d.a*(1.f-t);
+   float4 d=image.read(uint2(in.position.xy));float2 logical=logicalPixel(in.position.xy,dest.get_width(),dest.get_height());
+   if(p.kind==10)return float4(d.rgb,min(d.a,windowMask(logical,p,atlas)));
+   float t=patchAlpha(logical,p,atlas,0.f)*p.windowColor.a,a=t+d.a*(1.f-t);
    return float4(a>0.f?(t*p.windowColor.rgb+(1.f-t)*d.a*d.rgb)/a:float3(0.f),a);
  }
  if(p.kind==12){
-   float4 mask=dest.read(uint2(in.position.xy));float2 uv=in.position.xy/float2(1920.f,1080.f),fuv=fract(uv*2.f);int q=p.progress,flip=q^3;
+   float4 mask=dest.read(uint2(in.position.xy));float2 logical=logicalPixel(in.position.xy,dest.get_width(),dest.get_height());float2 uv=logical/float2(1920.f,1080.f),fuv=fract(uv*2.f);int q=p.progress,flip=q^3;
    float2 u0=float2((q&2)?1.f-uv.x:uv.x,(q&1)?1.f-uv.y:uv.y),u2=float2((flip&2)?1.f-fuv.x:fuv.x,(flip&1)?1.f-fuv.y:fuv.y);
-   float3 n0=image.sample(nearestSampler,u0).rgb,n2=image.sample(nearestSampler,u2).rgb;int x=int(in.position.x);
+   float3 n0=image.sample(nearestSampler,u0).rgb,n2=image.sample(nearestSampler,u2).rgb;int x=int(logical.x);
    return float4(woh_ios::noise85Channel(mask.r,n0.r,n2.r,x),woh_ios::noise85Channel(mask.g,n0.g,n2.g,x),woh_ios::noise85Channel(mask.b,n0.b,n2.b,x),min(mask.a,woh_ios::noise85Stripe(x)));
  }
  if(p.kind==3){ // Global screen raster: preserve base pixels outside the warped mesh.
-   float2 pixel=in.uv*float2(1920.f,1080.f);
+   float2 pixel=logicalPixel(in.position.xy,dest.get_width(),dest.get_height());
    float sx=pixel.x-woh_ios::screenInterpolatedOffset(p.blend,pixel.y,p.progress,p.opacity);
    if(sx<0.f||sx>=1920.f)return float4(0.f);
-   return image.sample(linearSampler,float2(sx/1920.f,in.uv.y));
+   return image.sample(linearSampler,float2(sx/1920.f,pixel.y/1080.f));
  }
  if(p.kind==1||p.kind==2){ // opaque frame, crossfade, or original red-channel rule
    float4 rule=palette.sample(nearestSampler,in.uv);float red=p.premultiplied&&rule.a>0.f?clamp(rule.r/rule.a,0.f,1.f):rule.r;
@@ -72,12 +73,12 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
  float4 c=mix(top,bottom,f.y);float3 s=clamp(c.rgb*p.tint.rgb,0.f,1.f);float sa=c.a*p.tint.a;
  if(p.kind==8)return float4(s,sa*p.opacity);
  if(p.kind==11)return float4(1.f,1.f,1.f,c.a);
- if(p.kind==9){float4 d=dest.read(uint2(in.position.xy));float mask=windowMask(in.position.xy,p,atlas);return float4(woh_ios::windowChild(d.r,s.r,d.a,mask,sa,p.opacity,p.blend,p.flag),woh_ios::windowChild(d.g,s.g,d.a,mask,sa,p.opacity,p.blend,p.flag),woh_ios::windowChild(d.b,s.b,d.a,mask,sa,p.opacity,p.blend,p.flag),d.a);}
- if(p.pad==1){float red=palette.sample(nearestSampler,in.position.xy/float2(1920.f,1080.f)).r;sa*=woh_ios::layerRuleAlpha(red,p.progress,p.strength);}
+ if(p.kind==9){float4 d=dest.read(uint2(in.position.xy));float2 logical=logicalPixel(in.position.xy,dest.get_width(),dest.get_height());float mask=windowMask(logical,p,atlas);return float4(woh_ios::windowChild(d.r,s.r,d.a,mask,sa,p.opacity,p.blend,p.flag),woh_ios::windowChild(d.g,s.g,d.a,mask,sa,p.opacity,p.blend,p.flag),woh_ios::windowChild(d.b,s.b,d.a,mask,sa,p.opacity,p.blend,p.flag),d.a);}
+ if(p.pad==1){float2 logical=logicalPixel(in.position.xy,dest.get_width(),dest.get_height());float red=palette.sample(nearestSampler,logical/float2(1920.f,1080.f)).r;sa*=woh_ios::layerRuleAlpha(red,p.progress,p.strength);}
  // Offscreen native109 wave and noise prepasses write straight RGBA with blending disabled.
  if(p.kind==4)return sa>0.f?float4(s,sa):float4(0.f);
  if(p.kind>=5&&p.kind<=7){
-   float2 uv=in.position.xy/float2(1920.f,1080.f);
+   float2 uv=logicalPixel(in.position.xy,dest.get_width(),dest.get_height())/float2(1920.f,1080.f);
    int q=p.progress;
    float2 aUV=float2((q&2)?1.f-uv.x:uv.x,(q&1)?1.f-uv.y:uv.y);
    float3 n=(p.kind==5?palette.sample(linearSampler,aUV):palette.sample(nearestSampler,aUV)).rgb;

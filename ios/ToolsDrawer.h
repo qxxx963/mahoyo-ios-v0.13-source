@@ -9,5 +9,7 @@ inline ToolsGeometry toolsGeometry(double x,double y,double w,double h){
  double hw=std::min(44.,w),hh=std::min(56.,h);
  return {x+w-margin-pw,y+(h-ph)/2,pw,ph,x+w-hw,y+(h-hh)/2,hw,hh};
 }
+// Dock to the physical right edge, but keep vertical movement inside safe bounds.
+inline double dockedHandleY(double y,double h,double hh,double fraction){return y+std::max(0.,h-hh)*std::clamp(fraction,0.,1.);}
 inline constexpr bool toolsMayOpen(bool title,bool play,bool busy,bool drawer){return (title||play)&&!busy&&!drawer;}
 }

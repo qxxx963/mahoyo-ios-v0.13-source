@@ -11,6 +11,8 @@
 - (void)mouseHoverAt:(CGPoint)point playSound:(BOOL)playSound;
 - (void)mouseLeave;
 - (void)showState:(NSDictionary *)state;
+// Fixed internal render target presets; no automatic/dynamic resolution changes.
+- (void)setRenderPreset:(NSInteger)preset;
 // Hide the six native title-menu layers while the iOS extra-menu overlay is active.
 - (void)setTitleMenuSuppressed:(BOOL)suppressed;
 - (void)refreshFont;
@@ -23,6 +25,9 @@
 #endif
 // Capture the last composed game frame, excluding iOS overlays. Main-thread, save only.
 - (UIImage *)saveThumbnail;
+- (BOOL)captureHistoryThumbnail:(void (^)(UIImage *image))completion;
+- (NSDictionary<NSString *,NSNumber *> *)takePerformanceSample;
+- (void)retryFrame;
 - (void)refreshTextCursorAtTime:(CFTimeInterval)time;
 - (void)suspendTextCursor;
 // Decode frontend images away from the main render/audio thread. Completion is on main.
