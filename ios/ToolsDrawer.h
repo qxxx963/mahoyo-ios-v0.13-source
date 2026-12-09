@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cmath>
 namespace woh_ios {
 // UIKit points, independent from the immutable 1920x1080 game canvas.
 struct ToolsGeometry {double x,y,width,height,handleX,handleY,handleW,handleH;};
@@ -17,7 +18,14 @@ inline ToolsHandlePill toolsHandlePill(double w,double h,double safeRight){
  double gap=std::min(2.,right),pw=std::min(6.,right-gap),ph=std::min(64.,h);
  return {right-gap-pw,(h-ph)/2,pw,ph};
 }
+inline double drawerFraction(double f){return std::isfinite(f)?std::clamp(f,0.,1.):.5;}
+inline double drawerOrigin(double origin,double available,double extent,double fraction){return origin+std::max(0.,available-extent)*drawerFraction(fraction);}
+inline double drawerDrag(double fraction,double delta,double travel){return drawerFraction(drawerFraction(fraction)+delta/std::max(1.,travel));}
 // Dock to the physical right edge, but keep vertical movement inside safe bounds.
 inline double dockedHandleY(double y,double h,double hh,double fraction){return y+std::max(0.,h-hh)*std::clamp(fraction,0.,1.);}
+// A stationary one-finger press opens tools only on the game/touchpad surface.
+inline constexpr double toolsLongPressSeconds=.55;
+inline constexpr double toolsLongPressMovement=10.;
+inline constexpr bool toolsLongPressAllowed(bool available,bool storyInput,bool gameSurface){return available&&!storyInput&&gameSurface;}
 inline constexpr bool toolsMayOpen(bool title,bool play,bool busy,bool drawer){return (title||play)&&!busy&&!drawer;}
 }

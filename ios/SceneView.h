@@ -13,6 +13,11 @@
 - (void)showState:(NSDictionary *)state;
 // Fixed internal render target presets; no automatic/dynamic resolution changes.
 - (void)setRenderPreset:(NSInteger)preset;
+// Advisory prefetch cache budget, adjustable from the launcher tools drawer.
+- (NSUInteger)warmImageLimitMiB;
+- (void)setWarmImageLimitMiB:(NSUInteger)limitMiB;
+- (NSUInteger)warmCacheBudgetMiB;
+- (void)setWarmCacheBudgetMiB:(NSUInteger)budgetMiB;
 // Hide the six native title-menu layers while the iOS extra-menu overlay is active.
 - (void)setTitleMenuSuppressed:(BOOL)suppressed;
 - (void)refreshFont;

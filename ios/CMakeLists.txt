@@ -52,3 +52,11 @@ set_target_properties(MahoyoIOS PROPERTIES
   XCODE_ATTRIBUTE_ENABLE_BITCODE NO
   XCODE_ATTRIBUTE_CLANG_CXX_LANGUAGE_STANDARD "c++17"
   XCODE_ATTRIBUTE_IPHONEOS_DEPLOYMENT_TARGET "18.0")
+
+# Opt-in only: the signing team and provisioning profile must authorize this key.
+# The existing unsigned IPA workflow remains unchanged.
+option(WOH_INCREASED_MEMORY_LIMIT "Request Apple's Increased Memory Limit signing entitlement" OFF)
+if(WOH_INCREASED_MEMORY_LIMIT)
+  set_target_properties(MahoyoIOS PROPERTIES
+    XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_CURRENT_SOURCE_DIR}/IncreasedMemoryLimit.entitlements")
+endif()

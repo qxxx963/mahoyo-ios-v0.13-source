@@ -1,12 +1,44 @@
 #pragma once
 #include <cstddef>
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <cstdio>
 #include <vector>
 namespace woh_ios {
 inline constexpr size_t warmMaxImages=16;
-inline constexpr size_t warmCacheBudgetBytes=64u*1024u*1024u;
-inline constexpr size_t warmMaxImageBytes=48u*1024u*1024u;
+inline constexpr size_t warmCacheMinMiB=64;
+inline constexpr size_t warmCacheMaxMiB=512;
+inline constexpr size_t warmCacheDefaultMiB=256;
+inline constexpr size_t warmCacheStepMiB=8;
+inline constexpr size_t clampWarmCacheBudgetMiB(size_t value){
+ if(value<warmCacheMinMiB)value=warmCacheMinMiB;
+ if(value>warmCacheMaxMiB)value=warmCacheMaxMiB;
+ const size_t offset=value-warmCacheMinMiB;
+ return warmCacheMinMiB+((offset+warmCacheStepMiB/2)/warmCacheStepMiB)*warmCacheStepMiB;
+}
+inline constexpr size_t warmCacheBudgetBytesForMiB(size_t value){
+ return clampWarmCacheBudgetMiB(value)*1024u*1024u;
+}
+// A 5612x2288 RGBA image is about 49 MiB. The previous 48 MiB gate
+// silently discarded it, forcing a synchronous decode when it became visible.
+inline constexpr size_t warmImageMinMiB=64, warmImageMaxMiB=256, warmImageDefaultMiB=64;
+inline constexpr size_t clampWarmImageMiB(size_t value){
+ value=std::clamp(value,warmImageMinMiB,warmImageMaxMiB);
+ return warmImageMinMiB+((value-warmImageMinMiB+4)/8)*8;
+}
+inline constexpr size_t effectiveWarmImageBytes(size_t imageMiB,size_t budgetMiB){
+ return std::min(clampWarmImageMiB(imageMiB),clampWarmCacheBudgetMiB(budgetMiB))*1024u*1024u;
+}
+inline constexpr size_t warmMaxImageBytes=warmImageDefaultMiB*1024u*1024u;
+inline bool warmImageFits(uint32_t width,uint32_t height,uint64_t bytes,size_t limit=warmMaxImageBytes){
+ if(!width||!height)return false;
+ const uint64_t pixels=uint64_t(width)*uint64_t(height);
+ if(pixels>std::numeric_limits<uint64_t>::max()/4)return false;
+ const uint64_t expected=pixels*4;
+ return expected==bytes&&expected<=limit;
+}
 inline bool validWarmName(const std::string&s){return !s.empty()&&s.size()<=4096&&s!="."&&s!=".."&&s.find_first_of("/\\:")==std::string::npos&&s.find('\0')==std::string::npos;}
 // Native image-hint naming follows Android PreparedImages.variant. Range hints are
 // only expanded for very small bounded ranges: a single native range can contain thousands of images.
