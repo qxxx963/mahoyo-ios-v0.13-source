@@ -4,6 +4,7 @@
 #import "SystemSoundEvent.h"
 #import "NativeTextRenderer.h"
 #import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/CAMediaTiming.h>
 #include "PackedAssets.h"
 #import "Importer.h"
 #include "MetalGeometry.h"
@@ -89,8 +90,12 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  NSURL *_root; NSDictionary *_recipes,*_state;
  NSCache<NSString *,WOHMetalImage *> *_cache,*_warmCache;
  NSArray<NSString *> *_warmNames; NSMutableSet<NSString *> *_warmAttempted;
- dispatch_queue_t _warmQueue,_imageQueue; BOOL _warmBusy; NSUInteger _warmEpoch; NSString *_warmCurrentName; NSMutableSet<NSString *> *_warmVisibleWaiters;
- NSMutableSet<NSString *> *_loadingImages; NSMutableDictionary<NSString *,NSString *> *_failedImages; WOHMetalImage *_missingImage;
+ dispatch_queue_t _warmQueue; BOOL _warmBusy; NSUInteger _warmEpoch;
+ // Main-thread only. Hold the images used by the previous and current frame,
+ // independently of NSCache eviction. Release obsolete images after encoding.
+ NSMutableDictionary<NSString *,WOHMetalImage *> *_sceneImages,*_frameImages;
+ NSMutableDictionary<NSString *,NSString *> *_failedImages; WOHMetalImage *_missingImage;
+ NSString *_lastImageLoad,*_peakImageLoad; double _peakImageLoadMs;
  NSCache<NSArray *,WOHMetalImage *> *_textCache;
  WOHNativeTextRenderer *_textRenderer;
  NSDictionary<NSString *,NSNumber *> *_textPreferences;
@@ -128,14 +133,14 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  if((self=[super initWithFrame:frame device:MTLCreateSystemDefaultDevice()])){
   self.backgroundColor=UIColor.blackColor;self.opaque=YES;self.colorPixelFormat=MTLPixelFormatBGRA8Unorm;self.framebufferOnly=YES;
   self.paused=YES;self.enableSetNeedsDisplay=YES;self.delegate=self;self.clearColor=MTLClearColorMake(0,0,0,1);
-  _renderWidth=W;_renderHeight=H;_localizedNames=[NSCache new];_localizedNames.countLimit=2048;_frontendCache=[NSCache new];_frontendCache.totalCostLimit=48*1024*1024;_titleArtCache=[NSCache new];_titleArtCache.totalCostLimit=24*1024*1024;_noiseFrames=[NSMutableDictionary dictionary];_cache=[NSCache new];_cache.totalCostLimit=96*1024*1024;_warmCache=[NSCache new];_warmCache.totalCostLimit=woh_ios::warmCacheBudgetBytes;_warmQueue=dispatch_queue_create("org.mahoyo.scene-prefetch",DISPATCH_QUEUE_SERIAL);dispatch_queue_attr_t imageAttrs=dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,QOS_CLASS_USER_INITIATED,0);_imageQueue=dispatch_queue_create("org.mahoyo.visible-assets",imageAttrs);_warmAttempted=[NSMutableSet new];_warmVisibleWaiters=[NSMutableSet new];_loadingImages=[NSMutableSet new];_failedImages=[NSMutableDictionary dictionary];_textCache=[NSCache new];_textCache.totalCostLimit=16*1024*1024;_textRenderer=[WOHNativeTextRenderer new];
+  _renderWidth=W;_renderHeight=H;_localizedNames=[NSCache new];_localizedNames.countLimit=2048;_frontendCache=[NSCache new];_frontendCache.totalCostLimit=48*1024*1024;_titleArtCache=[NSCache new];_titleArtCache.totalCostLimit=24*1024*1024;_noiseFrames=[NSMutableDictionary dictionary];_cache=[NSCache new];_cache.totalCostLimit=96*1024*1024;_warmCache=[NSCache new];_warmCache.totalCostLimit=woh_ios::warmCacheBudgetBytes;_warmQueue=dispatch_queue_create("org.mahoyo.scene-prefetch",DISPATCH_QUEUE_SERIAL);_warmAttempted=[NSMutableSet new];_sceneImages=[NSMutableDictionary dictionary];_failedImages=[NSMutableDictionary dictionary];_textCache=[NSCache new];_textCache.totalCostLimit=16*1024*1024;_textRenderer=[WOHNativeTextRenderer new];
   [self addGestureRecognizer:[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(tapped:)]];
   [self addGestureRecognizer:[[UIHoverGestureRecognizer alloc]initWithTarget:self action:@selector(hardwareHover:)]];
   [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(memoryWarning:) name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
  }return self;
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
-- (void)memoryWarning:(NSNotification *)note {++_renderRevision;_renderedSnapshot=nil;[_localizedNames removeAllObjects];[_frontendCache removeAllObjects];[_titleArtCache removeAllObjects];++_warmEpoch;_warmNames=nil;[_warmAttempted removeAllObjects];[_warmCache removeAllObjects];[_cache removeAllObjects];[_failedImages removeAllObjects];[_textCache removeAllObjects];[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_captureKey=nil;[self setNeedsDisplay];}
+- (void)memoryWarning:(NSNotification *)note {++_renderRevision;_renderedSnapshot=nil;[_localizedNames removeAllObjects];[_frontendCache removeAllObjects];[_titleArtCache removeAllObjects];++_warmEpoch;_warmNames=nil;[_warmAttempted removeAllObjects];[_warmCache removeAllObjects];[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_captureKey=nil;[self setNeedsDisplay];}
 - (id<MTLTexture>)textureWidth:(NSUInteger)w height:(NSUInteger)h bytes:(const void *)bytes {
  if(!woh_ios::imageTextureFits((uint32_t)w,(uint32_t)h)||!bytes)return nil;
  MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];d.storageMode=MTLStorageModeShared;d.usage=MTLTextureUsageShaderRead;
@@ -171,7 +176,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  if(!_queue||!_current||!_old||!_destination||!_white||!_effect){if(error)*error=[NSError errorWithDomain:@"MahoyoMetal" code:3 userInfo:@{NSLocalizedDescriptionKey:@"Cannot allocate Metal frame textures"}];return NO;}return YES;
 }
 - (BOOL)openRoot:(NSURL *)root error:(NSError **)error {
- [self clearPCMenuForOwner:nil];[_localizedNames removeAllObjects];[_titleArtCache removeAllObjects];++_generation;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;++_warmEpoch;_warmNames=nil;[_warmAttempted removeAllObjects];[_warmCache removeAllObjects];_warmCurrentName=nil;[_warmVisibleWaiters removeAllObjects];_state=nil;_titleHoverActive=NO;_captureKey=nil;[_noiseFrames removeAllObjects];_oldNoiseFrames=nil;_noiseTransitionKey=nil;_root=root;_packed.reset();[_textRenderer setBitmapAssets:_packed translatedOrUnknown:YES];_recipes=@{};[_cache removeAllObjects];[_loadingImages removeAllObjects];[_failedImages removeAllObjects];[_textCache removeAllObjects];[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_cursorClock.reset();_modeClock.reset();_modeArtTried=NO;_modeAtlas=nil;_modeRing=nil;
+ [self clearPCMenuForOwner:nil];[_localizedNames removeAllObjects];[_titleArtCache removeAllObjects];++_generation;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;++_warmEpoch;_warmNames=nil;[_warmAttempted removeAllObjects];[_warmCache removeAllObjects];_state=nil;_titleHoverActive=NO;_captureKey=nil;[_noiseFrames removeAllObjects];_oldNoiseFrames=nil;_noiseTransitionKey=nil;_root=root;_packed.reset();[_textRenderer setBitmapAssets:_packed translatedOrUnknown:YES];_recipes=@{};[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;_lastImageLoad=nil;_peakImageLoad=nil;_peakImageLoadMs=0;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_cursorClock.reset();_modeClock.reset();_modeArtTried=NO;_modeAtlas=nil;_modeRing=nil;
  if(![self setupMetal:error])return NO;
  @try {try {
   NSURL *archives=[root URLByAppendingPathComponent:@"archives" isDirectory:YES];if([NSFileManager.defaultManager fileExistsAtPath:archives.path])_packed=std::make_shared<woh_ios::PackedAssets>(archives.fileSystemRepresentation);
@@ -287,28 +292,43 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 - (void)recordAssetWarning:(NSString *)name reason:(NSString *)reason {
  NSString *detail=[NSString stringWithFormat:@"Image fallback: %@ (%@)",name?:@"",reason?:@"unknown load failure"];NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;if(![[defaults stringForKey:@"woh.lastAssetDiagnostic"] isEqual:detail]){NSLog(@"Mahoyo asset: %@",detail);[defaults setObject:detail forKey:@"woh.lastAssetDiagnostic"];}
 }
-- (BOOL)isImageLoading:(NSString *)name {if(!name.length)return NO;if(!name.pathExtension.length)name=[name stringByAppendingString:@".mzp"];name=[self localized:name.lowercaseString language:S(_state,@"language")];return [_loadingImages containsObject:name]||[_warmCurrentName isEqual:name];}
-- (void)requestImage:(NSString *)name {
- if(!name.length||[_loadingImages containsObject:name]||_failedImages[name])return;[_loadingImages addObject:name];NSUInteger generation=_generation;auto packed=_packed;NSURL *root=_root;NSDictionary *recipe=D(_recipes[name]);NSString *primary=S(recipe,@"primary"),*alias=S(recipe,@"alias");if(!primary.length)primary=name;NSString *loadName=[name copy];__weak SceneView *weakSelf=self;
- dispatch_async(_imageQueue,^{@autoreleasepool{
-  SceneView *owner=weakSelf;if(!owner)return;WOHMetalImage *prepared=nil;NSString *failure=nil;
-  try {
-   @try {
-    NSURL *loose=[root URLByAppendingPathComponent:[NSString stringWithFormat:@"images/%@.png",loadName]];UIImage *png=[UIImage imageWithContentsOfFile:loose.path];if(png.CGImage)prepared=[owner imageFromCG:png.CGImage];
-    if(!prepared&&packed){uint32_t sample=1,sourceW=0,sourceH=0;auto pixels=packed->imageForTexture(primary.UTF8String,alias.UTF8String,&sample,&sourceW,&sourceH);if(!pixels.width||!pixels.height||uint64_t(pixels.width)*pixels.height*4!=pixels.rgba.size())throw std::runtime_error("Bad or empty decoded RGBA asset");prepared=[WOHMetalImage new];prepared.texture=[owner textureWidth:pixels.width height:pixels.height bytes:pixels.rgba.data()];prepared.premultiplied=NO;prepared.sourceWidth=sourceW;prepared.sourceHeight=sourceH;prepared.sourceSample=sample;prepared.sourceScaleX=(CGFloat)pixels.width/(CGFloat)sourceW;prepared.sourceScaleY=(CGFloat)pixels.height/(CGFloat)sourceH;if(!prepared.texture)throw std::runtime_error("Metal texture allocation failed after safe image sampling");}
-    if(!prepared)failure=@"No readable loose PNG or matching HFA image";
-   } @catch(NSException *e) {failure=e.reason?:@"Image decode raised an Objective-C exception";}
-  } catch(const std::exception &e) {failure=[NSString stringWithUTF8String:e.what()]?:@"HFA image decode failed";}
-  dispatch_async(dispatch_get_main_queue(),^{SceneView *view=weakSelf;if(!view||view->_generation!=generation)return;[view->_loadingImages removeObject:loadName];if(prepared.texture){[view->_failedImages removeObjectForKey:loadName];[view->_cache setObject:prepared forKey:loadName cost:prepared.texture.width*prepared.texture.height*4];NSString *last=[NSUserDefaults.standardUserDefaults stringForKey:@"woh.lastAssetDiagnostic"];if([last hasPrefix:[NSString stringWithFormat:@"Image fallback: %@ (",loadName]])[NSUserDefaults.standardUserDefaults setObject:@"" forKey:@"woh.lastAssetDiagnostic"];}else{NSString *reason=failure?:@"Unknown image load failure";view->_failedImages[loadName]=reason;[view recordAssetWarning:loadName reason:reason];} [view retryFrame];});
- }});
-}
+// Visible assets follow the pre-391 synchronous cache-miss path. Advisory
+// warming can improve a hit, but never becomes a prerequisite to rendering.
 - (WOHMetalImage *)image:(NSString *)name language:(NSString *)language {
  if(!name.length||[name containsString:@"/"]||[name containsString:@"\\"]||[name containsString:@":"]||[name isEqual:@".."]||[name isEqual:@"."])return nil;
  if(!name.pathExtension.length)name=[name stringByAppendingString:@".mzp"];
- name=[self localized:name.lowercaseString language:language];WOHMetalImage *cached=[_cache objectForKey:name];if(cached){++_cacheHits;return cached;}cached=[_warmCache objectForKey:name];if(cached){++_warmCacheHits;[_warmCache removeObjectForKey:name];[_cache setObject:cached forKey:name cost:cached.texture.width*cached.texture.height*4];return cached;}++_cacheMisses;
- if([_warmCurrentName isEqual:name]){[_warmVisibleWaiters addObject:name];return nil;}
+ name=[self localized:name.lowercaseString language:language];
+ WOHMetalImage *cached=_frameImages[name]?:_sceneImages[name]?:[_cache objectForKey:name];
+ if(cached){++_cacheHits;if(_frameImages)_frameImages[name]=cached;return cached;}
+ cached=[_warmCache objectForKey:name];
+ if(cached){++_warmCacheHits;[_warmCache removeObjectForKey:name];[_cache setObject:cached forKey:name cost:cached.texture.width*cached.texture.height*4];if(_frameImages)_frameImages[name]=cached;return cached;}
+ ++_cacheMisses;
  NSString *failure=_failedImages[name];if(failure.length){[self recordAssetWarning:name reason:failure];return _missingImage;}
- if(![_loadingImages containsObject:name])[self requestImage:name];return nil;
+ CFTimeInterval start=CACurrentMediaTime();WOHMetalImage *prepared=nil;
+ @autoreleasepool {
+  try {
+   @try {
+    NSURL *loose=[_root URLByAppendingPathComponent:[NSString stringWithFormat:@"images/%@.png",name]];UIImage *png=[UIImage imageWithContentsOfFile:loose.path];if(png.CGImage)prepared=[self imageFromCG:png.CGImage];
+    if(!prepared&&_packed){NSDictionary *recipe=D(_recipes[name]);NSString *primary=S(recipe,@"primary"),*alias=S(recipe,@"alias");if(!primary.length)primary=name;uint32_t sample=1,sourceW=0,sourceH=0;
+     auto pixels=_packed->imageForTexture(primary.UTF8String,alias.UTF8String,&sample,&sourceW,&sourceH);
+     if(!pixels.width||!pixels.height||!sourceW||!sourceH||uint64_t(pixels.width)*pixels.height*4!=pixels.rgba.size())throw std::runtime_error("Bad or empty decoded RGBA asset");
+     prepared=[WOHMetalImage new];prepared.texture=[self textureWidth:pixels.width height:pixels.height bytes:pixels.rgba.data()];prepared.premultiplied=NO;prepared.sourceWidth=sourceW;prepared.sourceHeight=sourceH;prepared.sourceSample=sample;prepared.sourceScaleX=(CGFloat)pixels.width/(CGFloat)sourceW;prepared.sourceScaleY=(CGFloat)pixels.height/(CGFloat)sourceH;
+     if(!prepared.texture)throw std::runtime_error("Metal texture allocation failed after safe image sampling");
+    }
+    if(!prepared.texture)failure=@"No readable loose PNG or matching HFA image";
+   } @catch(NSException *e) {failure=e.reason?:@"Image decode raised an Objective-C exception";}
+  } catch(const std::exception &e) {failure=[NSString stringWithUTF8String:e.what()]?:@"HFA image decode failed";}
+ }
+ double elapsed=(CACurrentMediaTime()-start)*1000.;
+ BOOL success=prepared.texture!=nil&&!failure.length;
+ _lastImageLoad=[NSString stringWithFormat:@"%@ %.1f ms / %@ / %lux%lu / sample %u",name,elapsed,success?@"OK":(failure?:@"unknown error"),(unsigned long)prepared.texture.width,(unsigned long)prepared.texture.height,(unsigned)prepared.sourceSample];
+ if(elapsed>=_peakImageLoadMs){_peakImageLoadMs=elapsed;_peakImageLoad=[_lastImageLoad copy];}
+ if(success){[_cache setObject:prepared forKey:name cost:prepared.texture.width*prepared.texture.height*4];if(_frameImages)_frameImages[name]=prepared;return prepared;}
+ failure=failure?:@"Unknown image load failure";_failedImages[name]=failure;[self recordAssetWarning:name reason:failure];return _missingImage;
+}
+- (NSString *)imageLoadDiagnostic {
+ uint64_t bytes=0;for(WOHMetalImage *image in _sceneImages.allValues)bytes+=uint64_t(image.texture.width)*image.texture.height*4;
+ return [NSString stringWithFormat:@"Visible: synchronous / pinned %lu (%.1f MiB) / warm busy %@\nLast image: %@\nPeak image: %@",(unsigned long)_sceneImages.count,bytes/1048576.,_warmBusy?@"yes":@"no",_lastImageLoad?:@"—",_peakImageLoad?:@"—"];
 }
 
 - (id<MTLTexture>)palette:(int)mode {
@@ -412,14 +432,14 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
   if(profile==85&&(![layer[@"nativeFullBitmapGeometryReviewed"] boolValue]||![S(layer,@"image") isEqual:@"aok_n_06_02_07_40_00.mzp"]||N(layer,@"finalCallback28",0)!=85||p.blend!=17||p.flag||(p.colorMode!=0&&p.colorMode!=70)||p.brightness||p.contrast||p.rgb))throw std::runtime_error("Unreviewed noise85 material");
   NSString *key=[NSString stringWithFormat:@"%@/%@",S(_state,@"runtimeEpoch"),token];WOHNoiseFrame *frame=oldScene?_oldNoiseFrames[key]:_noiseFrames[key];
   NSString *noiseName=selector==1?@"noise0.mzp":@"noise1.mzp";WOHMetalImage *noiseImg=[self image:noiseName language:S(scene,@"language")];BOOL skipNoise=NO;
-  if(!noiseImg){if([self isImageLoading:noiseName]){Note(issue,[NSString stringWithFormat:@"Image loading: %@",noiseName]);return NO;}throw std::runtime_error("Missing native noise texture");}
+  if(!noiseImg){throw std::runtime_error("Missing native noise texture");}
   if(noiseImg.fallback||noiseImg.texture.width!=W||noiseImg.texture.height!=H){skipNoise=YES;[self recordAssetWarning:noiseName reason:@"Native noise texture unavailable; effect omitted"];}else{
    if(!frame){frame=[WOHNoiseFrame new];frame.profile=int(profile);}
    if(frame.profile!=int(profile))throw std::runtime_error("Noise token profile changed");
    auto timeline=frame->timeline;NSDictionary *frozen=frame.layer;
    if(!oldScene||!frozen){if(timeline.sample(int(selector),int(period),uint64_t(clock)))frozen=layer;}
    if(!frozen)throw std::runtime_error("Missing frozen noise layer");
-   NSString *frozenName=S(frozen,@"image");WOHMetalImage *frozenImage=[self image:frozenName language:S(scene,@"language")];if(!frozenImage){if([self isImageLoading:frozenName]){Note(issue,[NSString stringWithFormat:@"Image loading: %@",frozenName]);return NO;}throw std::runtime_error("Missing frozen noise image");}
+   NSString *frozenName=S(frozen,@"image");WOHMetalImage *frozenImage=[self image:frozenName language:S(scene,@"language")];if(!frozenImage){throw std::runtime_error("Missing frozen noise image");}
    if(frozenImage.fallback){skipNoise=YES;[self recordAssetWarning:frozenName reason:@"Frozen noise source unavailable; effect omitted"];}else{
     source=frozenImage.texture;lookup=noiseImg.texture;
     effectQuad=woh_ios::quad(N(frozen,@"x",0)+N(frozen,@"pixelOffsetX",0),N(frozen,@"y",0)+N(frozen,@"pixelOffsetY",0),N(frozen,@"w",W),N(frozen,@"h",H),N(frozen,@"rotation",0),N(frozen,@"pivotX",.5),N(frozen,@"pivotY",.5),0,0,1,1,(int)N(frozen,@"matrixMode",0),N(frozen,@"intrinsicWidth",1),N(frozen,@"intrinsicHeight",1));
@@ -452,7 +472,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  if(!woh_ios::supportedWindowChild(p.blend,p.flag)||p.colorMode<0||p.colorMode>82||p.brightness<-255||p.brightness>255||p.contrast<-127||p.contrast>127)throw std::runtime_error("Unsupported window child material");
  p.opacity=l[@"groupOpacityByte"]?std::clamp(WindowInt(l,@"groupOpacityByte"),0,255)/255.f:woh_ios::groupOpacity(N(l,@"alpha",1));WindowParams(p,spec);
  NSString *name=S(l,@"image");uint32_t tint=RGB(l[name.length?@"tint":@"color"],0xffffff);p.tint[0]=((tint>>16)&255)/255.f;p.tint[1]=((tint>>8)&255)/255.f;p.tint[2]=(tint&255)/255.f;
- WOHMetalImage *img=name.length?[self image:name language:S(s,@"language")]:nil;if(name.length&&!img){NSString *message=[self isImageLoading:name]?[NSString stringWithFormat:@"Image loading: %@",name]:@"Missing native child image";throw std::runtime_error(message.UTF8String);}if(img.fallback){p.opacity=0;child.image=_white;child.palette=_white;child.q=woh_ios::quad(0,0,1,1,0,.5,.5,0,0,1,1);return child;}child.image=img?img.texture:_white;child.sourceWidth=img.sourceWidth?:img.texture.width;child.sourceHeight=img.sourceHeight?:img.texture.height;p.premultiplied=img.premultiplied;child.palette=[self palette:p.colorMode];if(!child.palette)throw std::runtime_error("Missing native child palette");
+ WOHMetalImage *img=name.length?[self image:name language:S(s,@"language")]:nil;if(name.length&&!img){NSString *message=[NSString stringWithFormat:@"Missing native child image: %@",name];throw std::runtime_error(message.UTF8String);}if(img.fallback){p.opacity=0;child.image=_white;child.palette=_white;child.q=woh_ios::quad(0,0,1,1,0,.5,.5,0,0,1,1);return child;}child.image=img?img.texture:_white;child.sourceWidth=img.sourceWidth?:img.texture.width;child.sourceHeight=img.sourceHeight?:img.texture.height;p.premultiplied=img.premultiplied;child.palette=[self palette:p.colorMode];if(!child.palette)throw std::runtime_error("Missing native child palette");
  float tw=child.image.width,th=child.image.height,u0=0,v0=0,u1=1,v1=1;NSArray *crop=A(l[@"source"]);
  if(crop.count){if(crop.count!=4)throw std::runtime_error("Invalid child crop");for(id v in crop)if(![v isKindOfClass:NSNumber.class]||!std::isfinite([v doubleValue]))throw std::runtime_error("Invalid child crop");double x0=SourceStart([crop[0] doubleValue],img,YES),y0=SourceStart([crop[1] doubleValue],img,NO),x1=SourceEnd([crop[0] doubleValue]+[crop[2] doubleValue],img,YES),y1=SourceEnd([crop[1] doubleValue]+[crop[3] doubleValue],img,NO);u0=x0/tw;v0=y0/th;u1=x1/tw;v1=y1/th;}
  if(std::min(u0,u1)<-.00001||std::min(v0,v1)<-.00001||std::max(u0,u1)>1.00001||std::max(v0,v1)>1.00001||u0==u1||v0==v1)throw std::runtime_error("Child crop out of bounds");
@@ -511,7 +531,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
   try {
    if(priority!=22576&&priority!=22577)throw std::runtime_error("Unreviewed particle priority");
    int opacity=(int)N(sprite,@"opacity8",0);if(opacity<=0)continue;if(opacity>255)throw std::runtime_error("Particle opacity outside byte range");
-   WOHMetalImage *img=[self image:S(sprite,@"resource") language:language];if(!img){NSString *resource=S(sprite,@"resource");NSString *message=[self isImageLoading:resource]?[NSString stringWithFormat:@"Image loading: %@",resource]:[NSString stringWithFormat:@"Missing particle texture: %@",resource];throw std::runtime_error(message.UTF8String);}if(img.fallback)continue;
+   WOHMetalImage *img=[self image:S(sprite,@"resource") language:language];if(!img){NSString *resource=S(sprite,@"resource");NSString *message=[NSString stringWithFormat:@"Missing particle texture: %@",resource];throw std::runtime_error(message.UTF8String);}if(img.fallback)continue;
    NSArray *src=A(sprite[@"sourceRect"]),*points=A(sprite[@"quad"]);if(src.count!=4||points.count!=8)throw std::runtime_error("Invalid particle geometry");
    std::array<int,4> source{};std::array<float,8> xy{};
    for(int i=0;i<4;++i){id v=src[(NSUInteger)i];if(![v isKindOfClass:NSNumber.class]||floor([v doubleValue])!=[v doubleValue]||[v doubleValue]<INT32_MIN||[v doubleValue]>INT32_MAX)throw std::runtime_error("Invalid particle source rectangle");source[(size_t)i]=(int)[v intValue];}
@@ -531,7 +551,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  for(NSString *familyName in @[@"fallNote",@"focusLine"]){NSDictionary *family=D(particleState[familyName]);if(!family)continue;
   if([family[@"pendingResource"] boolValue]){particlePending=YES;NSString *revision=S(family,@"revision");if(!revision.length||[revision rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet]].location!=NSNotFound){particlesOK=NO;Note(issue,@"Invalid particle resource revision");}if([familyName isEqual:@"fallNote"])fallRevision=revision;else focusRevision=revision;}
   NSArray *resources=A(family[@"resources"]);if([family[@"pendingResource"] boolValue]&&resources.count==0){particlesOK=NO;Note(issue,@"Pending particle family has no resources");}
-  for(id resource in resources){if(![resource isKindOfClass:NSString.class]){particlesOK=NO;Note(issue,@"Invalid particle resource name");continue;}WOHMetalImage *loaded=[self image:resource language:S(s,@"language")];if(!loaded){particlesOK=NO;Note(issue,[self isImageLoading:resource]?[NSString stringWithFormat:@"Image loading: %@",resource]:[NSString stringWithFormat:@"Missing particle resource: %@",resource]);}}
+  for(id resource in resources){if(![resource isKindOfClass:NSString.class]){particlesOK=NO;Note(issue,@"Invalid particle resource name");continue;}WOHMetalImage *loaded=[self image:resource language:S(s,@"language")];if(!loaded){particlesOK=NO;Note(issue,[NSString stringWithFormat:@"Missing particle resource: %@",resource]);}}
   for(id sprite in A(family[@"sprites"]))if(D(sprite))[particleSprites addObject:sprite];
  }
  NSUInteger particleCursor=0;
@@ -545,14 +565,14 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
    if(p.blend<0||p.blend>25||p.colorMode<0||p.colorMode>82||(N(l,@"finalCallback28",0)!=0&&!(N(l,@"finalCallback28",0)==85&&N(D(l[@"noise"]),@"profile",0)==85)&&!(N(l,@"finalCallback28",0)==120&&D(l[@"window"]))))throw std::runtime_error("Unsupported blend/color material");
    id<MTLTexture> palette=[self palette:p.colorMode];if(!palette)throw std::runtime_error("Missing original color lookup table");
    uint32_t tint=RGB(l[name.length?@"tint":@"color"],0xffffff);p.tint[0]=((tint>>16)&255)/255.f;p.tint[1]=((tint>>8)&255)/255.f;p.tint[2]=(tint&255)/255.f;
-   WOHMetalImage *img=name.length?[self image:name language:S(s,@"language")]:nil;if(name.length&&!img){if([self isImageLoading:name]){ok=NO;Note(issue,[NSString stringWithFormat:@"Image loading: %@",name]);continue;}throw std::runtime_error("Missing image: "+std::string(name.UTF8String));}id<MTLTexture> tex=img?img.texture:_white;p.premultiplied=img.premultiplied;
+   WOHMetalImage *img=name.length?[self image:name language:S(s,@"language")]:nil;if(name.length&&!img){throw std::runtime_error("Missing image: "+std::string(name.UTF8String));}id<MTLTexture> tex=img?img.texture:_white;p.premultiplied=img.premultiplied;
    NSDictionary *rule=D(l[@"alphaRule"]);
    if(rule&&img.fallback)continue;
    if(rule){
     int index=(int)N(rule,@"rule",0),P=(int)N(rule,@"P",-1),strength=(int)N(rule,@"S",-1);NSString *expected=[NSString stringWithFormat:@"rule_%02d.cbg",index];
     BOOL children=NO;for(id obj in A(s[@"layers"]))if(N(D(obj),@"parent",-1)==N(l,@"id",-2)){children=YES;break;}
     if(index<1||index>14||![S(rule,@"image") isEqual:expected]||!S(rule,@"token").length||P<0||P>256||strength<=0||strength>256||N(rule,@"sourceFormat",0)!=2||N(rule,@"reference",-1)!=0||N(rule,@"liveAlphaFixed16",0)!=65536||!img||img.premultiplied||wave||children||A(l[@"source"]).count||(p.blend!=0&&p.blend!=16)||p.flag||p.colorMode>1||p.brightness||p.contrast||(p.colorMode==0&&p.rgb))throw std::runtime_error("Unreviewed mask7 context");
-    WOHMetalImage *mask=[self image:expected language:S(s,@"language")];if(mask.fallback)continue;if(!mask){if([self isImageLoading:expected]){ok=NO;Note(issue,[NSString stringWithFormat:@"Image loading: %@",expected]);continue;}throw std::runtime_error("Missing mask7 rule texture");}if(!woh_ios::reviewedRuleTexture(mask.texture.width,mask.texture.height,mask.premultiplied))throw std::runtime_error("Wrong mask7 rule texture");
+    WOHMetalImage *mask=[self image:expected language:S(s,@"language")];if(mask.fallback)continue;if(!mask){throw std::runtime_error("Missing mask7 rule texture");}if(!woh_ios::reviewedRuleTexture(mask.texture.width,mask.texture.height,mask.premultiplied))throw std::runtime_error("Wrong mask7 rule texture");
     palette=mask.texture;p.pad=1;p.progress=P;p.strength=strength;p.opacity=1;
    }
    float u0=0,v0=0,u1=1,v1=1;NSArray *crop=img.fallback?nil:A(l[@"source"]);if(!oldScene&&_titleHoverActive&&!_titleMenuSuppressed&&[S(s,@"scene") isEqual:@"title"]&&mahoyo::title_frontend::isMenuAtlas(name.UTF8String?:"")){int row=(int)N(l,@"id",-1)-10;if(row>=0&&row<6){auto cell=mahoyo::title_frontend::crop(row,row==_titleHoverRow);crop=@[@(cell.x),@(cell.y),@(cell.w),@(cell.h)];}}float tw=tex.width,th=tex.height;
@@ -575,15 +595,14 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
   }}catch(const std::exception &e){ok=NO;Note(issue,[NSString stringWithUTF8String:e.what()]?:@"Native text layout failed");}}
  [enc endEncoding];return ok&&particlesOK;
 }
-// Advisory prefetch shares the same bounded decoder. Visible cache misses use a
-// separate serial queue and cannot acknowledge a transition until their frame is ready.
+// Advisory prefetch shares the bounded decoder but never blocks visible loads.
 - (void)pumpWarm {
- if(_warmBusy||!_packed)return;NSString *name=nil;for(NSString *candidate in _warmNames){if([_warmAttempted containsObject:candidate]||[_cache objectForKey:candidate]||[_warmCache objectForKey:candidate])continue;NSURL *loose=[_root URLByAppendingPathComponent:[NSString stringWithFormat:@"images/%@.png",candidate]];if([NSFileManager.defaultManager fileExistsAtPath:loose.path]){[_warmAttempted addObject:candidate];continue;}name=candidate;break;}if(!name)return;
- [_warmAttempted addObject:name];_warmBusy=YES;_warmCurrentName=name;NSUInteger epoch=_warmEpoch;auto packed=_packed;NSDictionary *recipe=D(_recipes[name]);NSString *primary=S(recipe,@"primary"),*alias=S(recipe,@"alias");if(!primary.length)primary=name;
+ if(_warmBusy||!_packed||[S(_state,@"waiting") isEqual:@"transitionReady"])return;NSString *name=nil;for(NSString *candidate in _warmNames){if([_warmAttempted containsObject:candidate]||_sceneImages[candidate]||[_cache objectForKey:candidate]||[_warmCache objectForKey:candidate])continue;NSURL *loose=[_root URLByAppendingPathComponent:[NSString stringWithFormat:@"images/%@.png",candidate]];if([NSFileManager.defaultManager fileExistsAtPath:loose.path]){[_warmAttempted addObject:candidate];continue;}name=candidate;break;}if(!name)return;
+ [_warmAttempted addObject:name];_warmBusy=YES;NSUInteger epoch=_warmEpoch;auto packed=_packed;NSDictionary *recipe=D(_recipes[name]);NSString *primary=S(recipe,@"primary"),*alias=S(recipe,@"alias");if(!primary.length)primary=name;
  __weak SceneView *weakSelf=self;dispatch_async(_warmQueue,^{@autoreleasepool{
    std::shared_ptr<mahoyo::assets::Image> pixels;uint32_t sample=1,sourceW=0,sourceH=0;try{if(packed->contains(primary.UTF8String)){auto value=packed->imageForTexture(primary.UTF8String,alias.UTF8String,&sample,&sourceW,&sourceH);uint64_t n=uint64_t(value.width)*value.height*4;if(n&&n<=woh_ios::warmMaxImageBytes&&n==value.rgba.size())pixels=std::make_shared<mahoyo::assets::Image>(std::move(value));}}catch(const std::exception&){}
    SceneView *owner=weakSelf;WOHMetalImage *prepared=nil;if(owner&&pixels){prepared=[WOHMetalImage new];prepared.texture=[owner textureWidth:pixels->width height:pixels->height bytes:pixels->rgba.data()];prepared.premultiplied=NO;prepared.sourceWidth=sourceW;prepared.sourceHeight=sourceH;prepared.sourceSample=sample;prepared.sourceScaleX=(CGFloat)pixels->width/(CGFloat)sourceW;prepared.sourceScaleY=(CGFloat)pixels->height/(CGFloat)sourceH;}
-   dispatch_async(dispatch_get_main_queue(),^{SceneView *v=weakSelf;if(!v)return;v->_warmBusy=NO;BOOL waiting=[v->_warmVisibleWaiters containsObject:name];[v->_warmVisibleWaiters removeObject:name];if([v->_warmCurrentName isEqual:name])v->_warmCurrentName=nil;if(v->_warmEpoch==epoch&&[v->_warmNames containsObject:name]&&prepared.texture&&![v->_cache objectForKey:name]){[v->_warmCache setObject:prepared forKey:name cost:pixels->rgba.size()];++v->_warmLoads;v->_warmBytes+=pixels->rgba.size();}if(waiting)[v retryFrame];[v pumpWarm];});
+   dispatch_async(dispatch_get_main_queue(),^{SceneView *v=weakSelf;if(!v)return;v->_warmBusy=NO;if(v->_warmEpoch==epoch&&[v->_warmNames containsObject:name]&&prepared.texture&&!v->_sceneImages[name]&&![v->_cache objectForKey:name]){[v->_warmCache setObject:prepared forKey:name cost:pixels->rgba.size()];++v->_warmLoads;v->_warmBytes+=pixels->rgba.size();}[v pumpWarm];});
  }});
 }
 - (void)updateWarm:(NSDictionary *)state {
@@ -615,6 +634,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  BOOL stableStory=ReadingModeAllowed(state)&&[S(state,@"waiting") isEqual:@"input"]&&!tr&&!D(state[@"screenWave"])&&!D(state[@"particles"]);if(stableStory)for(id v in A(state[@"layers"]))if(D(D(v)[@"wave"])||D(D(v)[@"noise"])){stableStory=NO;break;}
  reuse=reuse||woh_ios::reading_mode::canReuse(_hasRenderedFrame,_renderedSnapshot==state,_renderedCursorFrame==cursorFrame,_modeClock.visible(),stableStory);
  if(!reuse){
+ _frameImages=[NSMutableDictionary dictionary];
  if(tr&&mode==0){NSString *key=[NSString stringWithFormat:@"%@/%@",S(state,@"runtimeEpoch"),tr[@"id"]];if(![_noiseTransitionKey isEqual:key]){_noiseTransitionKey=key;_oldNoiseFrames=[NSMutableDictionary dictionary];for(NSString *k in _noiseFrames){WOHNoiseFrame *src=_noiseFrames[k],*copy=[WOHNoiseFrame new];copy->timeline=src->timeline;copy.layer=src.layer;copy.profile=src.profile;_oldNoiseFrames[k]=copy;}}if(!old||!tr[@"id"]||D(old[@"movie"])){Note(&issue,@"Missing old scene or unsupported video-frame transition");_captureKey=nil;}
   else if([_captureKey isEqual:key])useOld=YES;
   else {NSString *oldIssue=nil;if([self drawScene:old command:cmd target:_old issue:&oldIssue particleAck:nil oldScene:YES]){_captureKey=key;useOld=YES;}else{_captureKey=nil;Note(&issue,oldIssue?:@"Old frame incomplete");}}
@@ -622,12 +642,13 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  [self drawScene:state command:cmd target:_current issue:&issue particleAck:&particleAck oldScene:NO];
  NSMutableSet<NSString *> *liveNoise=[NSMutableSet set];for(NSDictionary *snapshot in (old?@[state,old]:@[state]))for(id item in A(snapshot[@"layers"])){NSString *token=S(D(D(item)[@"noise"]),@"token");if(token.length)[liveNoise addObject:[NSString stringWithFormat:@"%@/%@",S(state,@"runtimeEpoch"),token]];}for(NSString *key in [_noiseFrames.allKeys copy])if(![liveNoise containsObject:key])[_noiseFrames removeObjectForKey:key];
  if(useOld){MetalParams p;p.kind=1;p.opacity=std::clamp((float)N(tr,@"oldOpacity",1),0.f,1.f);id<MTLTexture> rule=_white;
-  if(N(tr,@"maskId",0)>0){p.kind=2;p.progress=(int)N(tr,@"progress256",0);p.strength=(int)N(tr,@"strength",256);try{NSString *maskName=S(tr,@"mask");WOHMetalImage *img=[self image:maskName language:S(state,@"language")];if(!img){rule=nil;if([self isImageLoading:maskName])Note(&issue,[NSString stringWithFormat:@"Image loading: %@",maskName]);else [self recordAssetWarning:maskName reason:@"Missing transition rule; transition rendered without mask"];}else if(img.fallback){rule=nil;}else if(!woh_ios::reviewedRuleDimensions(img.texture.width,img.texture.height)){rule=nil;[self recordAssetWarning:maskName reason:@"Invalid transition rule dimensions; transition rendered without mask"];}else{rule=img.texture;p.premultiplied=img.premultiplied;}}catch(const std::exception &e){rule=nil;[self recordAssetWarning:S(tr,@"mask") reason:[NSString stringWithUTF8String:e.what()]?:@"Rule decode failed"];}}
+  if(N(tr,@"maskId",0)>0){p.kind=2;p.progress=(int)N(tr,@"progress256",0);p.strength=(int)N(tr,@"strength",256);try{NSString *maskName=S(tr,@"mask");WOHMetalImage *img=[self image:maskName language:S(state,@"language")];if(!img){rule=nil;[self recordAssetWarning:maskName reason:@"Missing transition rule; transition rendered without mask"];}else if(img.fallback){rule=nil;}else if(!woh_ios::reviewedRuleDimensions(img.texture.width,img.texture.height)){rule=nil;[self recordAssetWarning:maskName reason:@"Invalid transition rule dimensions; transition rendered without mask"];}else{rule=img.texture;p.premultiplied=img.premultiplied;}}catch(const std::exception &e){rule=nil;[self recordAssetWarning:S(tr,@"mask") reason:[NSString stringWithUTF8String:e.what()]?:@"Rule decode failed"];}}
   if(rule){id<MTLRenderCommandEncoder> enc=[self encoder:cmd target:_current clear:NO];if(enc){auto q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);[self encodeQuad:q params:p image:_old palette:rule encoder:enc];[enc endEncoding];}else Note(&issue,@"Cannot create transition pass");}
  }
  } // unchanged, completed menu background may be reused
- BOOL pendingImage=[issue hasPrefix:@"Image loading:"];id<MTLRenderCommandEncoder> final=[cmd renderCommandEncoderWithDescriptor:pass];if(!final){Note(&issue,@"Cannot create display pass");}else{[final setRenderPipelineState:_displayPSO];auto fitPixels=woh_ios::gameCanvas(drawable.texture.width,drawable.texture.height);MTLViewport vp={fitPixels.x,fitPixels.y,fitPixels.w,fitPixels.h,0,1};[final setViewport:vp];MetalParams p;p.kind=1;auto q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);[self encodeQuad:q params:p image:_current palette:_white encoder:final];[self encodeReadingMode:final state:state];[self encodePCMenu:final];[self encodeFrontend:final];[final endEncoding];if(!pendingImage)[cmd presentDrawable:drawable];}
- BOOL didPresent=final!=nil&&!pendingImage;_busy=YES;_pending=NO;__weak SceneView *weakSelf=self;NSString *ackToSend=[particleAck copy];[cmd addCompletedHandler:^(id<MTLCommandBuffer> completed){NSString *gpuError=completed.status==MTLCommandBufferStatusCompleted?nil:(completed.error.localizedDescription?:@"Metal command failed");dispatch_async(dispatch_get_main_queue(),^{SceneView *strongSelf=weakSelf;if(!strongSelf)return;strongSelf->_busy=NO;[strongSelf applyRequestedRenderSize];if(!gpuError){++strongSelf->_perfCommands;if(didPresent)++strongSelf->_perfFrames;double dt=completed.GPUEndTime-completed.GPUStartTime;if(completed.GPUStartTime>0&&dt>=0&&std::isfinite(dt)){++strongSelf->_perfGPUFrames;strongSelf->_perfGPUSeconds+=dt;}}if(gpuError){strongSelf->_captureKey=nil;strongSelf->_hasRenderedFrame=NO;strongSelf->_renderedSnapshot=nil;}else if(strongSelf->_generation==generation){strongSelf->_hasRenderedFrame=(issue==nil);if(issue==nil&&strongSelf->_renderRevision==renderRevision){strongSelf->_renderedSnapshot=state;strongSelf->_renderedCursorFrame=cursorFrame;}else strongSelf->_renderedSnapshot=nil;}BOOL same=strongSelf->_generation==generation&&strongSelf->_state==state;BOOL again=strongSelf->_pending||!same||strongSelf->_renderRevision!=renderRevision;strongSelf->_pending=NO;if(same&&gpuError==nil&&ackToSend.length&&![ackToSend isEqual:strongSelf->_particleAckSent]){strongSelf->_particleAckSent=ackToSend;if(strongSelf.onAction)strongSelf.onAction(@"particlesReady",ackToSend);}if(same&&strongSelf.onFrame)strongSelf.onFrame(state,gpuError?:issue);if(again)[strongSelf setNeedsDisplay];});}];[cmd commit];
+ id<MTLRenderCommandEncoder> final=[cmd renderCommandEncoderWithDescriptor:pass];if(!final){Note(&issue,@"Cannot create display pass");}else{[final setRenderPipelineState:_displayPSO];auto fitPixels=woh_ios::gameCanvas(drawable.texture.width,drawable.texture.height);MTLViewport vp={fitPixels.x,fitPixels.y,fitPixels.w,fitPixels.h,0,1};[final setViewport:vp];MetalParams p;p.kind=1;auto q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);[self encodeQuad:q params:p image:_current palette:_white encoder:final];[self encodeReadingMode:final state:state];[self encodePCMenu:final];[self encodeFrontend:final];[final endEncoding];[cmd presentDrawable:drawable];}
+ if(_frameImages){_sceneImages=_frameImages;_frameImages=nil;}
+ BOOL didPresent=final!=nil;_busy=YES;_pending=NO;__weak SceneView *weakSelf=self;NSString *ackToSend=[particleAck copy];[cmd addCompletedHandler:^(id<MTLCommandBuffer> completed){NSString *gpuError=completed.status==MTLCommandBufferStatusCompleted?nil:(completed.error.localizedDescription?:@"Metal command failed");dispatch_async(dispatch_get_main_queue(),^{SceneView *strongSelf=weakSelf;if(!strongSelf)return;strongSelf->_busy=NO;[strongSelf applyRequestedRenderSize];if(!gpuError){++strongSelf->_perfCommands;if(didPresent)++strongSelf->_perfFrames;double dt=completed.GPUEndTime-completed.GPUStartTime;if(completed.GPUStartTime>0&&dt>=0&&std::isfinite(dt)){++strongSelf->_perfGPUFrames;strongSelf->_perfGPUSeconds+=dt;}}if(gpuError){strongSelf->_captureKey=nil;strongSelf->_hasRenderedFrame=NO;strongSelf->_renderedSnapshot=nil;}else if(strongSelf->_generation==generation){strongSelf->_hasRenderedFrame=(issue==nil);if(issue==nil&&strongSelf->_renderRevision==renderRevision){strongSelf->_renderedSnapshot=state;strongSelf->_renderedCursorFrame=cursorFrame;}else strongSelf->_renderedSnapshot=nil;}BOOL same=strongSelf->_generation==generation&&strongSelf->_state==state;BOOL again=strongSelf->_pending||!same||strongSelf->_renderRevision!=renderRevision;strongSelf->_pending=NO;if(same&&gpuError==nil&&ackToSend.length&&![ackToSend isEqual:strongSelf->_particleAckSent]){strongSelf->_particleAckSent=ackToSend;if(strongSelf.onAction)strongSelf.onAction(@"particlesReady",ackToSend);}if(same&&strongSelf.onFrame)strongSelf.onFrame(state,gpuError?:issue);if(again)[strongSelf setNeedsDisplay];});}];[cmd commit];
 }
 - (UIImage *)saveThumbnail {return [self thumbnailWithCompletion:nil];}
 - (BOOL)captureHistoryThumbnail:(void (^)(UIImage *))completion {if(!completion||_historyCaptureBusy)return NO;[self thumbnailWithCompletion:completion];return _historyCaptureBusy;}
@@ -650,8 +671,9 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  if(completion){_historyCaptureBusy=YES;NSUInteger generation=_generation;__weak SceneView *weakSelf=self;[cmd addCompletedHandler:^(__unused id<MTLCommandBuffer> buffer){UIImage *image=makeImage(buffer);dispatch_async(dispatch_get_main_queue(),^{SceneView *s=weakSelf;if(!s)return;s->_historyCaptureBusy=NO;completion(s->_generation==generation?image:nil);});}];[cmd commit];return nil;}
  [cmd commit];[cmd waitUntilCompleted];return makeImage(cmd);
 }
-- (NSDictionary<NSString *,NSNumber *> *)takePerformanceSample {NSDictionary *sample=@{@"frames":@(_perfFrames),@"commands":@(_perfCommands),@"loadingImages":@(_loadingImages.count+_warmVisibleWaiters.count),@"failedImages":@(_failedImages.count),@"gpuFrames":@(_perfGPUFrames),@"gpuSeconds":@(_perfGPUSeconds),@"renderWidth":@(_renderWidth),@"renderHeight":@(_renderHeight),@"cacheHits":@(_cacheHits),@"cacheMisses":@(_cacheMisses),@"warmHits":@(_warmCacheHits),@"warmLoads":@(_warmLoads),@"warmBytes":@(_warmBytes)};_perfFrames=_perfGPUFrames=_perfCommands=0;_perfGPUSeconds=0;_cacheHits=_cacheMisses=_warmCacheHits=_warmLoads=_warmBytes=0;return sample;}
+- (NSDictionary<NSString *,NSNumber *> *)takePerformanceSample {NSDictionary *sample=@{@"frames":@(_perfFrames),@"commands":@(_perfCommands),@"loadingImages":@0,@"failedImages":@(_failedImages.count),@"gpuFrames":@(_perfGPUFrames),@"gpuSeconds":@(_perfGPUSeconds),@"renderWidth":@(_renderWidth),@"renderHeight":@(_renderHeight),@"cacheHits":@(_cacheHits),@"cacheMisses":@(_cacheMisses),@"warmHits":@(_warmCacheHits),@"warmLoads":@(_warmLoads),@"warmBytes":@(_warmBytes)};_perfFrames=_perfGPUFrames=_perfCommands=0;_perfGPUSeconds=0;_cacheHits=_cacheMisses=_warmCacheHits=_warmLoads=_warmBytes=0;return sample;}
 - (void)retryFrame {++_renderRevision;_renderedSnapshot=nil;[self setNeedsDisplay];}
+- (void)retryFailedImages {[_failedImages removeAllObjects];_captureKey=nil;_hasRenderedFrame=NO;[self retryFrame];}
 - (void)hardwareHover:(UIHoverGestureRecognizer *)g {if(g.state==UIGestureRecognizerStateBegan||g.state==UIGestureRecognizerStateChanged)[self mouseHoverAt:[g locationInView:self] playSound:YES];else if(g.state==UIGestureRecognizerStateEnded||g.state==UIGestureRecognizerStateCancelled)[self mouseLeave];}
 - (void)mouseLeave {if(!_titleHoverActive||_titleHoverRow<0)return;_titleHoverRow=-1;++_renderRevision;_renderedSnapshot=nil;[self setNeedsDisplay];}
 - (void)mouseHoverAt:(CGPoint)p playSound:(BOOL)playSound {

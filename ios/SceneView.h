@@ -28,6 +28,8 @@
 - (BOOL)captureHistoryThumbnail:(void (^)(UIImage *image))completion;
 - (NSDictionary<NSString *,NSNumber *> *)takePerformanceSample;
 - (void)retryFrame;
+- (void)retryFailedImages;
+- (NSString *)imageLoadDiagnostic;
 - (void)refreshTextCursorAtTime:(CFTimeInterval)time;
 - (void)suspendTextCursor;
 // Decode frontend images away from the main render/audio thread. Completion is on main.
