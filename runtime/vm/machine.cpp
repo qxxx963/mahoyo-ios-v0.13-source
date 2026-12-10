@@ -126,7 +126,7 @@ uint32_t Machine::modulePc() const { return modules_.empty()?0:pc_-modules_.at(c
 // Bounded, read-only lexical analysis using a private stack of known/unknown
 // values. Opaque operations invalidate snapshot-dependent knowledge. No Host
 // calls, VM execution, or mutation occur here.
-ImageLookaheadScan Machine::upcomingImageScan() const {
+ImageLookaheadScan Machine::upcomingImageScan(const ImageLookaheadSources& initial) const {
     ImageLookaheadScan result;
     if(modules_.empty()||currentModule_>=modules_.size()){result.stopReason="no-module";return result;}
     if(flow_!=Flow::Yield){result.stopReason="not-yielded";return result;}
@@ -136,7 +136,7 @@ ImageLookaheadScan Machine::upcomingImageScan() const {
     std::vector<V> st;st.reserve(128);for(auto v:stack_)st.emplace_back(uint32_t(v));
     bool trusted=true,memTrusted=true;V top=localTop_;
     std::map<std::pair<unsigned,uint32_t>,V> vars;
-    struct Image {std::string base;uint32_t x,y;};std::map<uint32_t,Image> images;
+    using Image=ImageLookaheadSource;ImageLookaheadSources images=initial;
     auto reset=[&]{st.clear();vars.clear();images.clear();trusted=memTrusted=false;top.reset();};
     auto pop=[&]()->V{if(st.empty())return {};auto v=st.back();st.pop_back();return v;};
     auto push=[&](V v){if(st.size()>=1024)reset();st.push_back(v);};
@@ -172,6 +172,9 @@ ImageLookaheadScan Machine::upcomingImageScan() const {
         auto op=word(arena_,at);unsigned words=1;if(op<=3||op==8||op==9||op==10||op==0x19)words=2;else if(op==0x7b)words=4;else if(op==0x7f)words=3;
         if(op>0xffff||m.end-at<words*4){result.stopReason="invalid-instruction-span";break;}++result.instructionsScanned;auto arg=[&]{return word(arena_,at+4);};
         if(op==0x240||op==0x242){++result.imageOpcodes;imageCall(at,op);}
+        else if(op==0x241){auto id=pop();if(!id||int32_t(*id)<0)images.clear();else images.erase(*id);}
+        else if(op==0x256){auto id=pop(),x=pop(),y=pop();if(!id)images.clear();else {auto it=images.find(*id);if(it!=images.end()){if(x&&y&&*x<=9999&&*y<=9999){it->second.x=*x;it->second.y=*y;}else images.erase(it);}}}
+        else if(op==0x223){} // native no-op; no operands or side effects
         else if(op==0)push(arg());
         else if(op==1||op==3){auto v=arg();push(v<m.end-m.code?V(m.code+v):V{});}
         else if(op==2){auto n=arg();push(top&&n<=*top?V(0x10000000u|(*top-n)):V{});}

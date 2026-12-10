@@ -347,6 +347,7 @@ struct Runtime final:mahoyo::vm::Host {
     std::string lookaheadIdentity,lookaheadLanguage,cachedLookahead="[]";
     uint32_t lookaheadPc=0;
     uint64_t lookaheadEpoch=0,lookaheadInstructions=0;
+    mahoyo::vm::ImageLookaheadSources lookaheadSources;
     std::string lookaheadRejects,lookaheadLastReject;
     uint32_t lookaheadScanned=0,lookaheadImageOpcodes=0,lookaheadMalformed=0;
     uint32_t lookaheadControlFlow=0,lookaheadRecognized=0,lookaheadInventoryMisses=0,lookaheadAccepted=0;
@@ -2348,8 +2349,17 @@ struct Runtime final:mahoyo::vm::Host {
         // Repeated reveal ticks must not repeatedly scan bytecode or inventory.
         try{
             const auto& identity=machine->moduleIdentity();const auto pc=machine->modulePc();const auto& language=languageAssets.current();
-            if(lookaheadIdentity==identity&&lookaheadPc==pc&&lookaheadEpoch==runtimeEpoch&&lookaheadLanguage==language&&lookaheadInstructions==machine->instructionsExecuted())return cachedLookahead;
-            const auto scan=machine->upcomingImageScan();
+            // Seed only stable event image identities. Native cloneSource can sample
+            // effect endpoints; never use a live sampled variant as a substitute.
+            mahoyo::vm::ImageLookaheadSources sources;
+            for(const auto& entry:layers){const auto id=entry.first;const auto& l=entry.second;
+                if(id<0||id>=64||l.baseImage.empty()||l.image.empty()||!l.color.empty()||l.variantX<0||l.variantY<0||l.variantX>9999||l.variantY>9999)continue;
+                if(pendingColors.count(id)||pendingClockRotations.count(id)||pendingEffectCaptures.count(id)||pendingEffectBaseEdits.count(id)||pendingEffectClears.count(id)||stoppedEffectBases.count(id)||effectPendingBaseEdits.count(id))continue;
+                if(std::any_of(effects.begin(),effects.end(),[id](const Effect& e){return e.id==id;}))continue;
+                sources.emplace(uint32_t(id),mahoyo::vm::ImageLookaheadSource{l.baseImage,uint32_t(l.variantX),uint32_t(l.variantY)});
+            }
+            if(lookaheadSources==sources&&lookaheadIdentity==identity&&lookaheadPc==pc&&lookaheadEpoch==runtimeEpoch&&lookaheadLanguage==language&&lookaheadInstructions==machine->instructionsExecuted())return cachedLookahead;
+            const auto scan=machine->upcomingImageScan(sources);
             lookaheadScanned=scan.instructionsScanned;lookaheadImageOpcodes=scan.imageOpcodes;
             lookaheadMalformed=scan.malformedImageCalls;lookaheadControlFlow=scan.controlFlowOpcodes;
             lookaheadRecognized=(uint32_t)scan.names.size();lookaheadInventoryMisses=0;lookaheadAccepted=0;
@@ -2363,7 +2373,7 @@ struct Runtime final:mahoyo::vm::Host {
                 if(!imageSizes.count(name)){++lookaheadInventoryMisses;continue;}
                 if(!first)out<<',';first=false;out<<quote(name);++lookaheadAccepted;
             }
-            out<<']';cachedLookahead=out.str();lookaheadIdentity=identity;lookaheadPc=pc;lookaheadEpoch=runtimeEpoch;lookaheadLanguage=language;lookaheadInstructions=machine->instructionsExecuted();
+            out<<']';cachedLookahead=out.str();lookaheadIdentity=identity;lookaheadPc=pc;lookaheadEpoch=runtimeEpoch;lookaheadLanguage=language;lookaheadInstructions=machine->instructionsExecuted();lookaheadSources=std::move(sources);
             return cachedLookahead;
         }catch(...){
             lookaheadScanned=lookaheadImageOpcodes=lookaheadMalformed=lookaheadControlFlow=0;

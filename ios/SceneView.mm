@@ -9,6 +9,9 @@
 #import "Importer.h"
 #include "MetalGeometry.h"
 #include "GPUTextAtlas.h"
+#include "GlyphDrawBatch.h"
+#include "GlyphVertexPool.h"
+#include "TransitionTextPolicy.h"
 #include "RenderReusePolicy.h"
 #include "KnifeFrontendGeometry.h"
 #include "GameCanvas.h"
@@ -22,11 +25,15 @@
 #include "AdvancedRenderMath.h"
 #include "WikFrontend.h"
 #include "WarmImages.h"
+#include "WarmCachePolicy.h"
 #include "ImageTexturePolicy.h"
+#include "../runtime/image_header.h"
+#include <fstream>
 #include "ReadingCursor.h"
 #include "ReadingMode.h"
 #include "CaptureFrame.h"
 #include "FramePipeline.h"
+#include "PerformanceHUDPolicy.h"
 #include "../runtime/title_frontend.h"
 #include "MenuInteraction.h"
 #include <memory>
@@ -118,11 +125,20 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 @interface SceneView () <MTKViewDelegate>
 - (UIImage *)thumbnailWithCompletion:(void (^)(UIImage *))completion;
 - (void)pumpWarm;
+- (void)updateWarm:(NSDictionary *)state;
+- (void)clearWarmCache;
+- (void)removeWarmImage:(NSString *)name;
 @end
 @implementation SceneView {
  std::shared_ptr<woh_ios::PackedAssets> _packed;
  NSURL *_root; NSDictionary *_recipes,*_state;
- NSCache<NSString *,WOHMetalImage *> *_cache,*_warmCache;
+ NSCache<NSString *,WOHMetalImage *> *_cache;
+ // Warm textures are main-thread owned, with explicit cost and eviction order.
+ NSMutableDictionary<NSString *,WOHMetalImage *> *_warmCache;
+ NSMutableArray<NSString *> *_warmOrder;
+ NSMutableDictionary<NSString *,NSNumber *> *_warmDeferred;
+ NSUInteger _warmResidentBytes,_warmEvictions,_warmEvictedBytes,_warmAdmissionRejected,_warmCapacityDeferred,_warmPressureClears,_warmLargePromotions;
+ std::map<std::string,std::array<int,2>> _warmImageSizes;
  NSArray<NSString *> *_warmNames; NSArray<NSString *> *_lookaheadNames; NSMutableSet<NSString *> *_warmAttempted;
  dispatch_queue_t _warmQueue; BOOL _warmBusy; NSUInteger _warmEpoch,_warmDiscarded,_warmListChanges,_warmLateKept,_warmDuplicate,_warmVisibleWhileBusy,_warmBudgetRejected; NSString *_warmBusyName; NSUInteger _warmBusyEpoch;
  // Main-thread only. Hold the images used by the previous and current frame,
@@ -142,6 +158,12 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  NSCache<NSArray *,id<MTLTexture>> *_gpuTextGroups;
  NSUInteger _gpuTextGroupEpoch,_gpuTextGroupBuilds,_gpuTextGroupHits,_gpuTextGroupedFrames;
  NSUInteger _gpuTextBuilds,_gpuTextHits,_gpuTextFrames,_gpuTextFallbacks;
+ NSUInteger _transitionTextOldAttempts,_transitionTextNewAttempts,_transitionTextOldGPU,_transitionTextNewGPU;
+ BOOL _transitionTextFault;
+ NSUInteger _glyphDrawCalls,_glyphLegacyDrawCalls,_glyphBufferedBatches,_glyphBufferBytes,_glyphBufferFailures;
+ woh_ios::glyph_pool::Pool _glyphPool;
+ id<MTLBuffer> _glyphPoolBuffers[woh_ios::glyph_pool::slots];
+ NSUInteger _glyphPoolHits,_glyphPoolAllocations,_glyphPoolFallbacks,_glyphPoolAllocationBytes;
  double _gpuTextBuildMs,_gpuTextEncodeMs,_gpuTextPeakMs;
  NSString *_gpuTextLast;
  NSMutableDictionary<NSString *,NSNumber *> *_gpuTextReasons,*_backgroundReasons;
@@ -176,6 +198,9 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  NSString *_pipelineFailure;
  void (^_pipelineFinish)(void);
  BOOL _titleHoverActive; int _titleHoverRow;
+ woh_ios::ImageLookupTotals _imageTotals;
+ woh_ios::DynamicCadence _dynamicCadence;
+ uint64_t _dynamicSegment; NSInteger _dynamicKind;
  NSUInteger _perfFrames,_perfGPUFrames,_perfCommands; double _perfGPUSeconds; BOOL _historyCaptureBusy;
  NSDictionary *_renderedSnapshot; NSUInteger _renderedCursorFrame,_renderRevision;
  __weak id _pcMenuOwner;
@@ -193,7 +218,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  if((self=[super initWithFrame:frame device:MTLCreateSystemDefaultDevice()])){
   self.backgroundColor=UIColor.blackColor;self.opaque=YES;self.colorPixelFormat=MTLPixelFormatBGRA8Unorm;self.framebufferOnly=YES;
   self.paused=YES;self.enableSetNeedsDisplay=YES;self.delegate=self;self.clearColor=MTLClearColorMake(0,0,0,1);
-  _renderWidth=W;_renderHeight=H;_localizedNames=[NSCache new];_localizedNames.countLimit=2048;_frontendCache=[NSCache new];_frontendCache.totalCostLimit=48*1024*1024;_titleArtCache=[NSCache new];_titleArtCache.totalCostLimit=24*1024*1024;_noiseFrames=[NSMutableDictionary dictionary];_cache=[NSCache new];_cache.totalCostLimit=96*1024*1024;_warmCache=[NSCache new];id warmBudgetStored=[NSUserDefaults.standardUserDefaults objectForKey:@"woh.warmCacheBudgetMiB"];NSUInteger requestedWarmBudget=[warmBudgetStored isKindOfClass:NSNumber.class]?[warmBudgetStored unsignedIntegerValue]:woh_ios::warmCacheDefaultMiB;_warmCacheBudgetMiB=woh_ios::clampWarmCacheBudgetMiB(requestedWarmBudget);_warmCache.totalCostLimit=woh_ios::warmCacheBudgetBytesForMiB(_warmCacheBudgetMiB);id singleStored=[NSUserDefaults.standardUserDefaults objectForKey:@"woh.warmImageLimitMiB"];_warmImageLimitMiB=woh_ios::clampWarmImageMiB([singleStored isKindOfClass:NSNumber.class]?[singleStored unsignedIntegerValue]:woh_ios::warmImageDefaultMiB);_warmQueue=dispatch_queue_create("org.mahoyo.scene-prefetch",DISPATCH_QUEUE_SERIAL);_warmAttempted=[NSMutableSet new];_sceneImages=[NSMutableDictionary dictionary];_failedImages=[NSMutableDictionary dictionary];_textCache=[NSCache new];_textCache.totalCostLimit=32*1024*1024;_gpuTextPages=[NSCache new];_gpuTextPages.totalCostLimit=32*1024*1024;_gpuTextPages.countLimit=4;_gpuTextGroups=[NSCache new];_gpuTextGroups.countLimit=2;_gpuTextGroups.totalCostLimit=16*1024*1024;_textRenderer=[WOHNativeTextRenderer new];_gpuTextReasons=[NSMutableDictionary new];_backgroundReasons=[NSMutableDictionary new];
+  _renderWidth=W;_renderHeight=H;_localizedNames=[NSCache new];_localizedNames.countLimit=2048;_frontendCache=[NSCache new];_frontendCache.totalCostLimit=48*1024*1024;_titleArtCache=[NSCache new];_titleArtCache.totalCostLimit=24*1024*1024;_noiseFrames=[NSMutableDictionary dictionary];_cache=[NSCache new];_cache.totalCostLimit=96*1024*1024;_warmCache=[NSMutableDictionary dictionary];_warmOrder=[NSMutableArray array];_warmDeferred=[NSMutableDictionary dictionary];id warmBudgetStored=[NSUserDefaults.standardUserDefaults objectForKey:@"woh.warmCacheBudgetMiB"];NSUInteger requestedWarmBudget=[warmBudgetStored isKindOfClass:NSNumber.class]?[warmBudgetStored unsignedIntegerValue]:woh_ios::warmCacheDefaultMiB;_warmCacheBudgetMiB=woh_ios::clampWarmCacheBudgetMiB(requestedWarmBudget);id singleStored=[NSUserDefaults.standardUserDefaults objectForKey:@"woh.warmImageLimitMiB"];_warmImageLimitMiB=woh_ios::clampWarmImageMiB([singleStored isKindOfClass:NSNumber.class]?[singleStored unsignedIntegerValue]:woh_ios::warmImageDefaultMiB);_warmQueue=dispatch_queue_create("org.mahoyo.scene-prefetch",DISPATCH_QUEUE_SERIAL);_warmAttempted=[NSMutableSet new];_sceneImages=[NSMutableDictionary dictionary];_failedImages=[NSMutableDictionary dictionary];_textCache=[NSCache new];_textCache.totalCostLimit=32*1024*1024;_gpuTextPages=[NSCache new];_gpuTextPages.totalCostLimit=32*1024*1024;_gpuTextPages.countLimit=4;_gpuTextGroups=[NSCache new];_gpuTextGroups.countLimit=2;_gpuTextGroups.totalCostLimit=16*1024*1024;_textRenderer=[WOHNativeTextRenderer new];_gpuTextReasons=[NSMutableDictionary new];_backgroundReasons=[NSMutableDictionary new];
   [self addGestureRecognizer:[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(tapped:)]];
   [self addGestureRecognizer:[[UIHoverGestureRecognizer alloc]initWithTarget:self action:@selector(hardwareHover:)]];
   [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(memoryWarning:) name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
@@ -203,7 +228,39 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 - (void)resetPersistentGlyphAtlas {
  _persistentGlyphTexture=nil;_persistentGlyphSlots=nil;_persistentGlyphPack=woh_ios::gpu_text::Packer{};
 }
-- (void)memoryWarning:(NSNotification *)note {[self resetPersistentGlyphAtlas];_pipelineSpare=nil;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;++_renderRevision;_renderedSnapshot=nil;[_localizedNames removeAllObjects];[_frontendCache removeAllObjects];[_titleArtCache removeAllObjects];++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];_warmCandidateCount=_warmAttemptCount=0;_warmTotalLoads=_warmTotalBytes=_warmFailures=_warmOversizeSkips=0;_warmListChanges=_warmDiscarded=_warmLateKept=_warmDuplicate=_warmVisibleWhileBusy=_warmBudgetRejected=0;_warmLastResult=@"memory warning: prefetch caches cleared";[_warmCache removeAllObjects];[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_captureKey=nil;[self setNeedsDisplay];}
+- (void)purgeGlyphPool {
+ _glyphPool.purge();for(size_t i=0;i<woh_ios::glyph_pool::slots;++i)if(!_glyphPool.entries[i].busy)_glyphPoolBuffers[i]=nil;
+}
+- (id<MTLBuffer>)glyphBufferForBytes:(size_t)bytes command:(id<MTLCommandBuffer>)cmd {
+ namespace gp=woh_ios::glyph_pool;
+ if(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGlyphVertexPool"]){
+  auto lease=_glyphPool.acquire(bytes);
+  if(lease){
+   const size_t i=lease.index;id<MTLBuffer> buffer=_glyphPoolBuffers[i];
+   if(buffer&&buffer.length>=bytes&&buffer.contents)++_glyphPoolHits;
+   else{
+    _glyphPoolBuffers[i]=nil;_glyphPool.allocated(lease,0);
+    buffer=[self.device newBufferWithLength:gp::capacityFor(bytes) options:MTLResourceStorageModeShared];
+    if(buffer&&buffer.contents){_glyphPoolBuffers[i]=buffer;_glyphPool.allocated(lease,buffer.length);++_glyphPoolAllocations;_glyphPoolAllocationBytes+=buffer.length;}
+    else buffer=nil;
+   }
+   if(buffer){
+    __weak SceneView *weakSelf=self;
+    [cmd addCompletedHandler:^(id<MTLCommandBuffer> done){
+     const BOOL success=done.status==MTLCommandBufferStatusCompleted;
+     dispatch_async(dispatch_get_main_queue(),^{SceneView *v=weakSelf;if(!v)return;
+      if(v->_glyphPool.release(lease,success)&&!v->_glyphPool.entries[lease.index].capacity)v->_glyphPoolBuffers[lease.index]=nil;
+     });
+    }];
+    return buffer;
+   }
+   _glyphPool.release(lease,false);
+  }
+  ++_glyphPoolFallbacks;
+ }else [self purgeGlyphPool];
+ return [self.device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+}
+- (void)memoryWarning:(NSNotification *)note {[self purgeGlyphPool];[self resetPersistentGlyphAtlas];_pipelineSpare=nil;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;++_renderRevision;_renderedSnapshot=nil;[_localizedNames removeAllObjects];[_frontendCache removeAllObjects];[_titleArtCache removeAllObjects];++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];_warmCandidateCount=_warmAttemptCount=0;_warmTotalLoads=_warmTotalBytes=_warmFailures=_warmOversizeSkips=0;_warmListChanges=_warmDiscarded=_warmLateKept=_warmDuplicate=_warmVisibleWhileBusy=_warmBudgetRejected=0;_warmEvictions=_warmEvictedBytes=_warmAdmissionRejected=_warmCapacityDeferred=_warmPressureClears=_warmLargePromotions=0;_warmLastResult=@"memory warning: prefetch caches cleared";[self clearWarmCache];[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_captureKey=nil;[self setNeedsDisplay];}
 - (id<MTLTexture>)textureWidth:(NSUInteger)w height:(NSUInteger)h bytes:(const void *)bytes {
  if(!woh_ios::imageTextureFits((uint32_t)w,(uint32_t)h)||!bytes)return nil;
  MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];d.storageMode=MTLStorageModeShared;d.usage=MTLTextureUsageShaderRead;
@@ -223,17 +280,17 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 - (void)setWarmImageLimitMiB:(NSUInteger)limitMiB {
  if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self setWarmImageLimitMiB:limitMiB];});return;}
  NSUInteger normalized=woh_ios::clampWarmImageMiB(limitMiB);if(normalized==_warmImageLimitMiB)return;
- if(normalized<_warmImageLimitMiB)[_warmCache removeAllObjects];
- _warmImageLimitMiB=normalized;++_warmEpoch;[_warmAttempted removeAllObjects];_warmAttemptCount=0;[self pumpWarm];
+ if(normalized<_warmImageLimitMiB)[self clearWarmCache];
+ _warmImageLimitMiB=normalized;++_warmEpoch;[_warmDeferred removeAllObjects];[_warmAttempted removeAllObjects];_warmAttemptCount=0;if(_state)[self updateWarm:_state];else [self pumpWarm];
 }
 - (NSUInteger)warmCacheBudgetMiB {return _warmCacheBudgetMiB?:woh_ios::warmCacheDefaultMiB;}
 - (void)setWarmCacheBudgetMiB:(NSUInteger)budgetMiB {
  if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self setWarmCacheBudgetMiB:budgetMiB];});return;}
  NSUInteger normalized=woh_ios::clampWarmCacheBudgetMiB((size_t)budgetMiB);if(_warmCacheBudgetMiB==normalized)return;
- if(normalized<_warmCacheBudgetMiB)[_warmCache removeAllObjects];++_warmEpoch;_warmCacheBudgetMiB=normalized;_warmCache.totalCostLimit=woh_ios::warmCacheBudgetBytesForMiB(normalized);
+ if(normalized<_warmCacheBudgetMiB)[self clearWarmCache];++_warmEpoch;_warmCacheBudgetMiB=normalized;
  // Revisit candidates after a budget change. An in-flight serial decode is
- // allowed to finish; the cache itself enforces the new advisory cost limit.
- [_warmAttempted removeAllObjects];_warmAttemptCount=0;[self pumpWarm];
+ // allowed to finish; publication rechecks the current strict cost limit.
+ [_warmDeferred removeAllObjects];[_warmAttempted removeAllObjects];_warmAttemptCount=0;if(_state)[self updateWarm:_state];else [self pumpWarm];
 }
 - (void)setRenderPreset:(NSInteger)preset {
  static const NSUInteger widths[]={1920,1440,1280,960},heights[]={1080,810,720,540};if(preset<0||preset>3)preset=0;NSUInteger w=widths[preset],h=heights[preset];if(w==_renderWidth&&h==_renderHeight){_requestedRenderWidth=_requestedRenderHeight=0;return;}if(!_queue){_renderWidth=w;_renderHeight=h;return;}_requestedRenderWidth=w;_requestedRenderHeight=h;[self applyRequestedRenderSize];
@@ -255,11 +312,15 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  if(!_queue||!_current||!_old||!_destination||!_white||!_effect){if(error)*error=[NSError errorWithDomain:@"MahoyoMetal" code:3 userInfo:@{NSLocalizedDescriptionKey:@"Cannot allocate Metal frame textures"}];return NO;}return YES;
 }
 - (BOOL)openRoot:(NSURL *)root error:(NSError **)error {
- [self clearPCMenuForOwner:nil];[self resetPersistentGlyphAtlas];_persistentGlyphHits=_persistentGlyphUploads=_persistentGlyphBytes=_persistentGlyphPages=_persistentGlyphRotations=_persistentGlyphFallbacks=0;_persistentGlyphFault=NO;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;_textBuilds=_textHits=_backgroundHits=_backgroundEligible=_backgroundMisses=0;_gpuTextBuilds=_gpuTextHits=_gpuTextFrames=_gpuTextFallbacks=0;_gpuTextGroupBuilds=_gpuTextGroupHits=_gpuTextGroupedFrames=0;_gpuTextBuildMs=_gpuTextEncodeMs=_gpuTextPeakMs=0;_gpuTextLast=nil;[_gpuTextReasons removeAllObjects];[_backgroundReasons removeAllObjects];_textDrawMs=_textUploadMs=_textPeakMs=_framePeakMs=0;[_localizedNames removeAllObjects];[_titleArtCache removeAllObjects];++_generation;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];[_warmCache removeAllObjects];_warmLateKept=_warmDuplicate=_warmVisibleWhileBusy=_warmBudgetRejected=0;_state=nil;_titleHoverActive=NO;_captureKey=nil;[_noiseFrames removeAllObjects];_oldNoiseFrames=nil;_noiseTransitionKey=nil;_root=root;_packed.reset();[_textRenderer setBitmapAssets:_packed translatedOrUnknown:YES];_recipes=@{};[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;_lastImageLoad=nil;_peakImageLoad=nil;_peakImageLoadMs=0;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_cursorClock.reset();_modeClock.reset();_modeArtTried=NO;_modeAtlas=nil;_modeRing=nil;
+ _imageTotals={};_dynamicCadence={};++_dynamicSegment;_dynamicKind=0;
+ [self clearPCMenuForOwner:nil];[self purgeGlyphPool];_glyphPoolHits=_glyphPoolAllocations=_glyphPoolFallbacks=_glyphPoolAllocationBytes=0;[self resetPersistentGlyphAtlas];_persistentGlyphHits=_persistentGlyphUploads=_persistentGlyphBytes=_persistentGlyphPages=_persistentGlyphRotations=_persistentGlyphFallbacks=0;_persistentGlyphFault=NO;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;_textBuilds=_textHits=_backgroundHits=_backgroundEligible=_backgroundMisses=0;_gpuTextBuilds=_gpuTextHits=_gpuTextFrames=_gpuTextFallbacks=0;_transitionTextOldAttempts=_transitionTextNewAttempts=_transitionTextOldGPU=_transitionTextNewGPU=0;_transitionTextFault=NO;_glyphDrawCalls=_glyphLegacyDrawCalls=_glyphBufferedBatches=_glyphBufferBytes=_glyphBufferFailures=0;_gpuTextGroupBuilds=_gpuTextGroupHits=_gpuTextGroupedFrames=0;_gpuTextBuildMs=_gpuTextEncodeMs=_gpuTextPeakMs=0;_gpuTextLast=nil;[_gpuTextReasons removeAllObjects];[_backgroundReasons removeAllObjects];_textDrawMs=_textUploadMs=_textPeakMs=_framePeakMs=0;[_localizedNames removeAllObjects];[_titleArtCache removeAllObjects];++_generation;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];[self clearWarmCache];_warmCandidateCount=_warmAttemptCount=_warmTotalLoads=_warmTotalBytes=_warmFailures=_warmOversizeSkips=_warmListChanges=_warmDiscarded=0;_warmLateKept=_warmDuplicate=_warmVisibleWhileBusy=_warmBudgetRejected=0;_warmEvictions=_warmEvictedBytes=_warmAdmissionRejected=_warmCapacityDeferred=_warmPressureClears=_warmLargePromotions=0;_state=nil;_titleHoverActive=NO;_captureKey=nil;[_noiseFrames removeAllObjects];_oldNoiseFrames=nil;_noiseTransitionKey=nil;_root=root;_packed.reset();_warmImageSizes.clear();[_textRenderer setBitmapAssets:_packed translatedOrUnknown:YES];_recipes=@{};[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;_lastImageLoad=nil;_peakImageLoad=nil;_peakImageLoadMs=0;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_cursorClock.reset();_modeClock.reset();_modeArtTried=NO;_modeAtlas=nil;_modeRing=nil;
  if(![self setupMetal:error])return NO;
  @try {try {
   NSURL *archives=[root URLByAppendingPathComponent:@"archives" isDirectory:YES];if([NSFileManager.defaultManager fileExistsAtPath:archives.path])_packed=std::make_shared<woh_ios::PackedAssets>(archives.fileSystemRepresentation);
   NSData *data=[NSData dataWithContentsOfURL:[root URLByAppendingPathComponent:@"meta/bitmap-recipes.json"]];if(data){id json=[NSJSONSerialization JSONObjectWithData:data options:0 error:error];if(!json)return NO;NSMutableDictionary *r=[NSMutableDictionary dictionary];for(id obj in A(D(json)[@"records"])){NSDictionary *row=D(obj);NSString *key=S(row,@"key");if(key.length)r[key]=row;}_recipes=r;}
+  // Optional size hints only. A missing/malformed inventory never prevents
+  // opening the game or changes the decoder's authoritative budget check.
+  try{NSURL *url=[root URLByAppendingPathComponent:@"meta/image-dimensions.tsv"];std::filesystem::path path(url.fileSystemRepresentation);std::error_code ec;auto n=std::filesystem::file_size(path,ec);if(!ec&&n<=4*1024*1024){std::ifstream f(path);_warmImageSizes=mahoyo::image_header::dimensions(f);}}catch(...){_warmImageSizes.clear();}
   [_textRenderer setBitmapAssets:_packed translatedOrUnknown:[Importer chineseTranslationActiveOrUnknown:root]];
   return YES;
  }catch(const std::exception &e){if(error)*error=[NSError errorWithDomain:@"MahoyoAssets" code:1 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithUTF8String:e.what()]?:@"HFA error"}];return NO;}}@catch(NSException *e){if(error)*error=[NSError errorWithDomain:@"MahoyoAssets" code:2 userInfo:@{NSLocalizedDescriptionKey:e.reason?:@"Asset error"}];return NO;}
@@ -378,10 +439,10 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  if(!name.pathExtension.length)name=[name stringByAppendingString:@".mzp"];
  name=[self localized:name.lowercaseString language:language];
  WOHMetalImage *cached=_frameImages[name]?:_sceneImages[name]?:[_cache objectForKey:name];
- if(cached){++_cacheHits;if(_frameImages)_frameImages[name]=cached;return cached;}
+ if(cached){++_cacheHits;++_imageTotals.normal;if(_frameImages)_frameImages[name]=cached;return cached;}
  cached=[_warmCache objectForKey:name];
- if(cached){++_warmCacheHits;[_warmCache removeObjectForKey:name];[_cache setObject:cached forKey:name cost:cached.texture.width*cached.texture.height*4];if(_frameImages)_frameImages[name]=cached;return cached;}
- ++_cacheMisses;
+ if(cached){++_warmCacheHits;++_imageTotals.warm;[self removeWarmImage:name];[_cache setObject:cached forKey:name cost:cached.texture.width*cached.texture.height*4];if(_frameImages)_frameImages[name]=cached;return cached;}
+ ++_cacheMisses;++_imageTotals.cold;
  if(_warmBusy&&_warmBusyEpoch==_warmEpoch&&[_warmBusyName isEqual:name])++_warmVisibleWhileBusy;
  NSString *failure=_failedImages[name];if(failure.length){[self recordAssetWarning:name reason:failure];return _missingImage;}
  CFTimeInterval start=CACurrentMediaTime();WOHMetalImage *prepared=nil;
@@ -409,7 +470,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 - (NSString *)imageLoadDiagnostic {
  uint64_t bytes=0;for(WOHMetalImage *image in _sceneImages.allValues)bytes+=uint64_t(image.texture.width)*image.texture.height*4;
  NSDictionary *scan=D(_state[@"imageLookaheadStats"]);NSString *scanText=[NSString stringWithFormat:@"scanned %@ / image ops %@ / malformed %@ / control flow %@ / recognized %@ / inventory miss %@ / accepted %@ / stop %@ / reasons %@ / last reject %@",scan[@"scanned"]?:@"—",scan[@"imageOpcodes"]?:@"—",scan[@"malformed"]?:@"—",scan[@"controlFlow"]?:@"—",scan[@"recognized"]?:@"—",scan[@"inventoryMisses"]?:@"—",scan[@"accepted"]?:@"—",scan[@"stop"]?:@"—",scan[@"rejectReasons"]?:@"—",scan[@"lastRejected"]?:@"—"];
- return [NSString stringWithFormat:@"Visible: synchronous / pinned %lu (%.1f MiB)\nMemory headroom: %.1f MiB / warm budget %lu MiB / single image %lu MiB (effective budget %lu MiB)\nWarm: candidates %lu / attempted %lu / busy %@ / total %lu (%.1f MiB) / failed %lu / oversize %lu\nWarm list changes %lu / discarded %lu\nWarm outcomes: late kept %lu / duplicate %lu / visible while busy %lu / budget precheck %lu\nWarm names: %@\nLookahead candidates: %@\nLookahead scan: %@\nWarm last: %@\nLast image: %@\nPeak image: %@",(unsigned long)_sceneImages.count,bytes/1048576.,os_proc_available_memory()/1048576.,(unsigned long)_warmCacheBudgetMiB,(unsigned long)_warmImageLimitMiB,(unsigned long)(woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB)/1048576),(unsigned long)_warmCandidateCount,(unsigned long)_warmAttemptCount,_warmBusy?@"yes":@"no",(unsigned long)_warmTotalLoads,_warmTotalBytes/1048576.,(unsigned long)_warmFailures,(unsigned long)_warmOversizeSkips,(unsigned long)_warmListChanges,(unsigned long)_warmDiscarded,(unsigned long)_warmLateKept,(unsigned long)_warmDuplicate,(unsigned long)_warmVisibleWhileBusy,(unsigned long)_warmBudgetRejected,[_warmNames componentsJoinedByString:@", "]?:@"—",[_lookaheadNames componentsJoinedByString:@", "]?:@"—",scanText,_warmLastResult?:@"—",_lastImageLoad?:@"—",_peakImageLoad?:@"—"];
+ return [NSString stringWithFormat:@"Visible: synchronous / pinned %lu (%.1f MiB)\nMemory headroom: %.1f MiB / warm budget %lu MiB / single image %lu MiB (effective budget %lu MiB)\nWarm: candidates %lu / attempted %lu / busy %@ / total %lu (%.1f MiB) / failed %lu / oversize %lu\nWarm list changes %lu / discarded %lu\nWarm outcomes: late kept %lu / duplicate %lu / visible while busy %lu / budget precheck %lu\nWarm resident: %lu (%.1f MiB) / evicted %lu (%.1f MiB) / admission deferred %lu / capacity deferred %lu / pressure clears %lu / blocked now %lu / large promotions %lu\nWarm names: %@\nLookahead candidates: %@\nLookahead scan: %@\nWarm last: %@\nLast image: %@\nPeak image: %@",(unsigned long)_sceneImages.count,bytes/1048576.,os_proc_available_memory()/1048576.,(unsigned long)_warmCacheBudgetMiB,(unsigned long)_warmImageLimitMiB,(unsigned long)(woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB)/1048576),(unsigned long)_warmCandidateCount,(unsigned long)_warmAttemptCount,_warmBusy?@"yes":@"no",(unsigned long)_warmTotalLoads,_warmTotalBytes/1048576.,(unsigned long)_warmFailures,(unsigned long)_warmOversizeSkips,(unsigned long)_warmListChanges,(unsigned long)_warmDiscarded,(unsigned long)_warmLateKept,(unsigned long)_warmDuplicate,(unsigned long)_warmVisibleWhileBusy,(unsigned long)_warmBudgetRejected,(unsigned long)_warmCache.count,_warmResidentBytes/1048576.,(unsigned long)_warmEvictions,_warmEvictedBytes/1048576.,(unsigned long)_warmAdmissionRejected,(unsigned long)_warmCapacityDeferred,(unsigned long)_warmPressureClears,(unsigned long)_warmDeferred.count,(unsigned long)_warmLargePromotions,[_warmNames componentsJoinedByString:@", "]?:@"—",[_lookaheadNames componentsJoinedByString:@", "]?:@"—",scanText,_warmLastResult?:@"—",_lastImageLoad?:@"—",_peakImageLoad?:@"—"];
 }
 
 - (id<MTLTexture>)palette:(int)mode {
@@ -485,7 +546,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  if(ReadingModeAllowed(_state))changed=_modeClock.update(time)||changed;else _modeClock.reset();
  if(changed)[self setNeedsDisplay];
 }
-- (void)suspendTextCursor { _cursorClock.suspend();_modeClock.suspend(); }
+- (void)suspendTextCursor { _cursorClock.suspend();_modeClock.suspend();if(_dynamicKind){++_dynamicSegment;_dynamicKind=0;} }
 - (void)encodeReadingMode:(id<MTLRenderCommandEncoder>)enc state:(NSDictionary *)state {
  if(!ReadingModeAllowed(state)||!_modeClock.visible())return;
  if(!_modeArtTried){WOHMetalImage *atlas=[self image:@"mode_disp.cbg" language:S(state,@"language")];WOHMetalImage *ring=[self image:@"mode_ring_0.cbg" language:S(state,@"language")];if(atlas&&ring){_modeArtTried=YES;if(!atlas.fallback&&atlas.texture.width==432&&atlas.texture.height==80)_modeAtlas=atlas;if(!ring.fallback&&ring.texture.width==176&&ring.texture.height==176)_modeRing=ring;}}
@@ -508,11 +569,14 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
 // premultiplied Metal pipeline. No new shader or VM state is required.
 - (BOOL)encodeGPUText:(NSArray *)items scene:(NSDictionary *)s command:(id<MTLCommandBuffer>)cmd target:(id<MTLTexture>)target encoder:(id<MTLRenderCommandEncoder> __strong *)encoder oldScene:(BOOL)oldScene {
  id<MTLRenderCommandEncoder> enc=*encoder;
+ NSDictionary *transition=D(oldScene?_state[@"transition"]:s[@"transition"]);
+ BOOL transitionPass=oldScene||transition!=nil;
+ if(transitionPass){if(oldScene)++_transitionTextOldAttempts;else ++_transitionTextNewAttempts;
+  if(!woh_ios::transition_text::allowed(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGPUTransitionText"],_transitionTextFault,oldScene,transition!=nil,N(transition,@"mode",-1),oldScene&&D(s[@"transition"])!=nil,target==(oldScene?_old:_current))){_gpuTextLast=oldScene?@"old transition scene":@"transition";return NO;}
+ }
  if([NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGPUText"]){_gpuTextLast=@"disabled";return NO;}
- if(oldScene){_gpuTextLast=@"old transition scene";return NO;}
  if(items.count!=1){_gpuTextLast=@"multiple text items";return NO;}
  if(![S(s,@"scene") isEqual:@"play"]){_gpuTextLast=@"non-play scene";return NO;}
- if(D(s[@"transition"])){_gpuTextLast=@"transition";return NO;}
  if(D(s[@"movie"])){_gpuTextLast=@"movie";return NO;}
  NSDictionary *d=D(items.firstObject);if(!d){_gpuTextLast=@"invalid text item";return NO;}
  NSString *lang=S(s,@"language");BOOL edge=!_textPreferences[@"textEdge"]||[_textPreferences[@"textEdge"] boolValue];
@@ -618,10 +682,38 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
   if(texture){++_gpuTextGroupHits;}else{texture=[self frameTextureWidth:W height:H];if(!texture){_gpuTextLast=@"opacity group allocation failed";return NO;}[newGroups addIndex:i];}
   [groupTextures addObject:texture];[groupKeys addObject:groupKey];
  }
- auto encodeBatch=[&](id<MTLRenderCommandEncoder> out,const Batch &batch,float opacity){
+ namespace gd=woh_ios::glyph_draw;
+ static_assert(sizeof(woh_ios::Vertex)==gd::vertexBytes,"glyph vertex ABI");
+ // Only upload geometry that will actually be drawn (not cached opacity groups).
+ // A pooled lease or an independent fallback is immutable until its own
+ // command completes, including old/new transition passes and frame overlap.
+ std::vector<size_t> offsets(batches.size(),gd::noOffset);size_t vertexBytes=0;
+ if(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGlyphDrawBatch"]){
+  for(size_t i=0;i<batches.size();++i){if(batches[i].grouped&&![newGroups containsIndex:i])continue;offsets[i]=gd::reserve(batches[i].vertices.size(),vertexBytes);}
+ }
+ id<MTLBuffer> glyphBuffer=nil;
+ if(vertexBytes){
+  glyphBuffer=[self glyphBufferForBytes:vertexBytes command:cmd];
+  if(glyphBuffer&&glyphBuffer.contents){
+   auto *dst=static_cast<uint8_t *>(glyphBuffer.contents);
+   for(size_t i=0;i<batches.size();++i)if(offsets[i]!=gd::noOffset)std::memcpy(dst+offsets[i],batches[i].vertices.data(),batches[i].vertices.size()*sizeof(woh_ios::Vertex));
+   _glyphBufferBytes+=vertexBytes;
+  }else{glyphBuffer=nil;++_glyphBufferFailures;}
+ }
+ auto encodeBatch=[&](id<MTLRenderCommandEncoder> out,size_t i,float opacity){
+  const auto &batch=batches[i];
   [out setFragmentTexture:entry.texture atIndex:0];[out setFragmentTexture:_destination atIndex:1];[out setFragmentTexture:_white atIndex:2];[out setFragmentTexture:_white atIndex:3];
   MetalParams p;p.kind=14;p.premultiplied=YES;p.opacity=opacity;[out setFragmentBytes:&p length:sizeof(p) atIndex:0];
-  for(size_t pos=0;pos<batch.vertices.size();pos+=252){size_t n=std::min<size_t>(252,batch.vertices.size()-pos);[out setVertexBytes:batch.vertices.data()+pos length:n*sizeof(woh_ios::Vertex) atIndex:0];[out drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:n];}
+  _glyphLegacyDrawCalls+=gd::draws(batch.vertices.size(),gd::inlineVertices);
+  const bool buffered=glyphBuffer&&offsets[i]!=gd::noOffset;
+  if(buffered)++_glyphBufferedBatches;
+  const size_t chunk=buffered?gd::bufferVertices:gd::inlineVertices;
+  for(size_t pos=0;pos<batch.vertices.size();pos+=chunk){
+   size_t n=std::min(chunk,batch.vertices.size()-pos);
+   if(buffered)[out setVertexBuffer:glyphBuffer offset:offsets[i]+pos*sizeof(woh_ios::Vertex) atIndex:0];
+   else [out setVertexBytes:batch.vertices.data()+pos length:n*sizeof(woh_ios::Vertex) atIndex:0];
+   [out drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:n];++_glyphDrawCalls;
+  }
  };
  if(newGroups.count){
   [enc endEncoding];*encoder=nil;enc=nil;
@@ -631,7 +723,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
    MTLRenderPassDescriptor *pass=[MTLRenderPassDescriptor renderPassDescriptor];
    pass.colorAttachments[0].texture=texture;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionStore;pass.colorAttachments[0].clearColor=MTLClearColorMake(0,0,0,0);
    id<MTLRenderCommandEncoder> groupEnc=[cmd renderCommandEncoderWithDescriptor:pass];
-   if(!groupEnc){prepared=NO;break;}[groupEnc setRenderPipelineState:_scenePSO];encodeBatch(groupEnc,batches[i],1.f);[groupEnc endEncoding];
+   if(!groupEnc){prepared=NO;break;}[groupEnc setRenderPipelineState:_scenePSO];encodeBatch(groupEnc,i,1.f);[groupEnc endEncoding];
   }
   enc=[self encoder:cmd target:target clear:NO];*encoder=enc;
   if(!enc||!prepared){_gpuTextLast=@"opacity group encoder failed";return NO;}
@@ -651,10 +743,11 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  if(back){MetalParams p;p.kind=14;p.premultiplied=YES;auto q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);[self encodeQuad:q params:p image:back.texture palette:_white encoder:enc];}
  for(size_t i=0;i<batches.size();++i){const auto &batch=batches[i];
   if(batch.grouped){MetalParams p;p.kind=14;p.premultiplied=YES;p.opacity=(float)batch.alpha;auto q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);[self encodeQuad:q params:p image:groupTextures[i] palette:_white encoder:enc];}
-  else encodeBatch(enc,batch,(float)batch.alpha);
+  else encodeBatch(enc,i,(float)batch.alpha);
  }
  if(groupedCount)++_gpuTextGroupedFrames;
- if(cursorArt&&!CGRectIsEmpty(cursorRect)){auto c=woh_ios::reading_cursor::cell(cursorPage,_cursorClock.frame());float u=float(c.x)/c.atlasW,v=float(c.y)/c.atlasH,u1=float(c.x+c.w)/c.atlasW,v1=float(c.y+c.h)/c.atlasH;MetalParams cp;cp.premultiplied=cursorArt.premultiplied;cp.opacity=alpha*_cursorClock.alpha8()/255.;cp.bounds[0]=u+.5f/c.atlasW;cp.bounds[1]=v+.5f/c.atlasH;cp.bounds[2]=u1-.5f/c.atlasW;cp.bounds[3]=v1-.5f/c.atlasH;auto q=woh_ios::quad(cursorRect.origin.x,cursorRect.origin.y,cursorRect.size.width,cursorRect.size.height*c.h/45.,0,.5,.5,u,v,u1,v1);[self encodeQuad:q params:cp image:cursorArt.texture palette:_white encoder:enc];}
+ if(cursorArt&&!CGRectIsEmpty(cursorRect)){auto c=woh_ios::reading_cursor::cell(cursorPage,woh_ios::transition_text::cursorFrame(oldScene,_cursorClock.frame()));float u=float(c.x)/c.atlasW,v=float(c.y)/c.atlasH,u1=float(c.x+c.w)/c.atlasW,v1=float(c.y+c.h)/c.atlasH;MetalParams cp;cp.premultiplied=cursorArt.premultiplied;cp.opacity=alpha*woh_ios::transition_text::cursorAlpha8(oldScene,_cursorClock.alpha8())/255.;cp.bounds[0]=u+.5f/c.atlasW;cp.bounds[1]=v+.5f/c.atlasH;cp.bounds[2]=u1-.5f/c.atlasW;cp.bounds[3]=v1-.5f/c.atlasH;auto q=woh_ios::quad(cursorRect.origin.x,cursorRect.origin.y,cursorRect.size.width,cursorRect.size.height*c.h/45.,0,.5,.5,u,v,u1,v1);[self encodeQuad:q params:cp image:cursorArt.texture palette:_white encoder:enc];}
+ if(transitionPass){if(oldScene)++_transitionTextOldGPU;else ++_transitionTextNewGPU;}
  ++_gpuTextFrames;_gpuTextEncodeMs+=(CACurrentMediaTime()-encodeStart)*1000.;_gpuTextLast=groupedCount?@"GPU atlas + opacity groups":@"GPU atlas";return YES;
 }
 // A scratch straight-RGBA prepass is reused only between ordered encoders.
@@ -891,31 +984,69 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
   }}}catch(const std::exception &e){ok=NO;Note(issue,[NSString stringWithUTF8String:e.what()]?:@"Native text layout failed");}}
  [enc endEncoding];return ok&&particlesOK;
 }
+// The normal/pinned caches are unchanged. Only speculative warm textures are
+// managed here; the byte count is logical RGBA cost, not process RSS.
+- (void)clearWarmCache {
+ for(NSString *key in _warmOrder)[_warmAttempted removeObject:key];
+ [_warmCache removeAllObjects];[_warmOrder removeAllObjects];[_warmDeferred removeAllObjects];_warmResidentBytes=0;_warmAttemptCount=_warmAttempted.count;
+}
+- (void)removeWarmImage:(NSString *)name {
+ WOHMetalImage *image=_warmCache[name];if(!image)return;
+ NSUInteger bytes=image.texture.width*image.texture.height*4;
+ _warmResidentBytes=bytes<=_warmResidentBytes?_warmResidentBytes-bytes:0;
+ [_warmCache removeObjectForKey:name];[_warmOrder removeObject:name];
+}
+- (size_t)warmRank:(NSString *)name {
+ NSUInteger i=[_warmNames indexOfObject:name];return !_warmNames||i==NSNotFound?woh_ios::warm_policy::unrequested:size_t(i);
+}
+- (std::vector<woh_ios::warm_policy::Entry>)warmPolicyEntries {
+ std::vector<woh_ios::warm_policy::Entry> result;result.reserve(_warmOrder.count);
+ for(NSString *key in _warmOrder){WOHMetalImage *image=_warmCache[key];result.push_back({uint64_t(image.texture.width)*image.texture.height*4,[self warmRank:key]});}
+ return result;
+}
+- (BOOL)publishWarmImage:(WOHMetalImage *)image name:(NSString *)name cost:(NSUInteger)cost {
+ const auto entries=[self warmPolicyEntries];
+ const auto plan=woh_ios::warm_policy::plan(entries,woh_ios::warmCacheBudgetBytesForMiB(_warmCacheBudgetMiB),[self warmRank:name],cost);
+ if(!plan.fits)return NO;
+ NSArray<NSString *> *order=[_warmOrder copy];
+ for(size_t i:plan.victims){NSString *key=order[i];NSUInteger bytes=(NSUInteger)entries[i].bytes;
+  [self removeWarmImage:key];++_warmEvictions;_warmEvictedBytes+=bytes;
+  if([_warmNames containsObject:key]){[_warmAttempted removeObject:key];_warmDeferred[key]=@(bytes);}
+ }
+ _warmCache[name]=image;[_warmOrder addObject:name];_warmResidentBytes+=cost;[_warmDeferred removeObjectForKey:name];_warmAttemptCount=_warmAttempted.count;return YES;
+}
 // Advisory prefetch shares the bounded decoder but never blocks visible loads.
 - (void)pumpWarm {
  // Keep one bounded worker: large image decode and Metal upload happen off the
  // main thread, but multiple large images are never decoded concurrently.
- if(_warmBusy||!_packed||!_warmNames.count||[S(_state,@"waiting") isEqual:@"transitionReady"])return;
- if(!woh_ios::warmCanStart(os_proc_available_memory()))return;
- NSString *name=nil;
+ if(!_packed||_warmBusy||!_warmNames.count||[S(_state,@"waiting") isEqual:@"transitionReady"])return;
+ const uint64_t headroom=os_proc_available_memory();
+ if(!woh_ios::warmCanStart(headroom)){if(_warmCache.count){++_warmPressureClears;[self clearWarmCache];}return;}
+ const size_t single=woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB);
+ std::vector<woh_ios::warm_policy::Entry> entries;bool haveEntries=false;
+ NSString *name=nil;size_t chosenLimit=0;
  for(NSString *candidate in _warmNames){
-  if([_warmAttempted containsObject:candidate]||_sceneImages[candidate]||[_cache objectForKey:candidate]||[_warmCache objectForKey:candidate])continue;
+  if([_warmAttempted containsObject:candidate]||_sceneImages[candidate]||[_cache objectForKey:candidate]||[_warmCache objectForKey:candidate]){[_warmDeferred removeObjectForKey:candidate];continue;}
+  if(!haveEntries){entries=[self warmPolicyEntries];haveEntries=true;}
+  const auto available=woh_ios::warm_policy::admissible(entries,woh_ios::warmCacheBudgetBytesForMiB(_warmCacheBudgetMiB),[self warmRank:candidate]);
+  const auto limit=woh_ios::warm_policy::decodeLimit(headroom,single,available);
+  if(!limit||[_warmDeferred[candidate] unsignedLongLongValue]>limit){if(!_warmDeferred[candidate]){_warmDeferred[candidate]=@1;++_warmCapacityDeferred;}continue;}
   NSURL *loose=[_root URLByAppendingPathComponent:[NSString stringWithFormat:@"images/%@.png",candidate]];
   if([NSFileManager.defaultManager fileExistsAtPath:loose.path]){
    [_warmAttempted addObject:candidate];_warmAttemptCount=_warmAttempted.count;
    _warmLastResult=[NSString stringWithFormat:@"%@ skipped (loose PNG uses normal loader)",candidate];
    continue;
   }
-  name=candidate;break;
+  name=candidate;chosenLimit=(size_t)limit;[_warmDeferred removeObjectForKey:name];break;
  }
  if(!name)return;
  [_warmAttempted addObject:name];_warmAttemptCount=_warmAttempted.count;_warmBusy=YES;
- NSUInteger epoch=_warmEpoch;_warmBusyEpoch=epoch;_warmBusyName=name;const size_t limit=woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB);auto packed=_packed;NSDictionary *recipe=D(_recipes[name]);NSString *primary=S(recipe,@"primary"),*alias=S(recipe,@"alias");if(!primary.length)primary=name;
+ NSUInteger epoch=_warmEpoch;_warmBusyEpoch=epoch;_warmBusyName=name;const size_t limit=chosenLimit;auto packed=_packed;NSDictionary *recipe=D(_recipes[name]);NSString *primary=S(recipe,@"primary"),*alias=S(recipe,@"alias");if(!primary.length)primary=name;
  _warmLastResult=[NSString stringWithFormat:@"%@ decoding",name];
  __weak SceneView *weakSelf=self;
  dispatch_async(_warmQueue,^{@autoreleasepool{
   std::shared_ptr<mahoyo::assets::Image> pixels;uint32_t sample=1,sourceW=0,sourceH=0;
-  NSString *outcome=@"decode failed";BOOL oversize=NO,budgetRejected=NO;
+  NSString *outcome=@"decode failed";BOOL oversize=NO,budgetRejected=NO;uint64_t requiredBytes=0;
   try{
    if(packed->contains(primary.UTF8String)){
     auto value=packed->imageForTexture(primary.UTF8String,alias.UTF8String,&sample,&sourceW,&sourceH,limit);
@@ -926,7 +1057,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
      outcome=oversize?[NSString stringWithFormat:@"decoded image %.1f MiB exceeds %lu MiB warm limit",bytes/1048576.,(unsigned long)(limit/1048576)]:@"decoded image has invalid dimensions/byte count";
     }
    } else outcome=@"asset not present in packed archive";
-  }catch(const woh_ios::TextureBudgetExceeded &e){oversize=YES;budgetRejected=YES;outcome=[NSString stringWithFormat:@"sampled image %.1f MiB exceeds %lu MiB warm limit (before decode)",e.bytes/1048576.,(unsigned long)(limit/1048576)];}
+  }catch(const woh_ios::TextureBudgetExceeded &e){oversize=YES;budgetRejected=YES;requiredBytes=e.bytes;outcome=[NSString stringWithFormat:@"sampled image %.1f MiB exceeds %lu MiB warm limit (before decode)",e.bytes/1048576.,(unsigned long)(limit/1048576)];}
   catch(const std::exception &e){outcome=[NSString stringWithUTF8String:e.what()]?:@"HFA decode exception";}
   SceneView *owner=weakSelf;WOHMetalImage *prepared=nil;
   if(owner&&pixels){
@@ -952,11 +1083,14 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
     if(current){[v->_warmAttempted addObject:name];v->_warmAttemptCount=v->_warmAttempted.count;}
     if(prepared.texture){
      if(v->_sceneImages[name]||[v->_cache objectForKey:name]||[v->_warmCache objectForKey:name])++v->_warmDuplicate;
-     else {
-      [v->_warmCache setObject:prepared forKey:name cost:cost];
-      ++v->_warmLoads;v->_warmBytes+=cost;++v->_warmTotalLoads;v->_warmTotalBytes+=cost;
+     else if(woh_ios::warmCanStart(os_proc_available_memory())&&[v publishWarmImage:prepared name:name cost:cost]){
+      ++v->_warmLoads;v->_warmBytes+=cost;++v->_warmTotalLoads;++v->_imageTotals.produced;v->_warmTotalBytes+=cost;
       if(late&&!current)++v->_warmLateKept;
-     }
+     }else{++v->_warmAdmissionRejected;if(current){[v->_warmAttempted removeObject:name];v->_warmDeferred[name]=@(cost);}v->_warmAttemptCount=v->_warmAttempted.count;v->_warmLastResult=[result stringByAppendingString:@" / admission deferred"];[v pumpWarm];return;}
+    } else if(current&&budgetRejected&&requiredBytes<=single){
+     // A capacity/headroom limit, not a permanent oversize asset. Retry only
+     // if more space becomes available; do not repeatedly decode its header.
+     ++v->_warmCapacityDeferred;[v->_warmAttempted removeObject:name];v->_warmDeferred[name]=@(requiredBytes);v->_warmAttemptCount=v->_warmAttempted.count;
     } else {++v->_warmFailures;if(oversize)++v->_warmOversizeSkips;}
     v->_warmLastResult=result;
    }else{++v->_warmDiscarded;}
@@ -974,14 +1108,22 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  NSMutableArray<NSString *> *lookahead=[NSMutableArray array];
  NSString *lookaheadWait=S(state,@"waiting");BOOL safeLookaheadWait=[lookaheadWait isEqual:@"input"]||[lookaheadWait isEqual:@"frame"];
  if(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableImageLookahead"]&&[S(state,@"scene") isEqual:@"play"]&&safeLookaheadWait){
-  for(id raw in A(state[@"imageLookahead"])){if(keys.count>=woh_ios::warmMaxImages||lookahead.count>=8)break;if(![raw isKindOfClass:NSString.class])continue;NSString *name=raw;if(!woh_ios::validWarmName(name.UTF8String))continue;name=[self localized:name.lowercaseString language:language];if(!name.length||[keys containsObject:name])continue;[keys addObject:name];[lookahead addObject:name];}
+  for(id raw in A(state[@"imageLookahead"])){if(keys.count+lookahead.count>=woh_ios::warmMaxImages||lookahead.count>=8)break;if(![raw isKindOfClass:NSString.class])continue;NSString *name=raw;if(!woh_ios::validWarmName(name.UTF8String))continue;name=[self localized:name.lowercaseString language:language];if(!name.length||[keys containsObject:name]||[lookahead containsObject:name])continue;[lookahead addObject:name];}
  }
+ // Give a nearby expensive speculative image a small head start. Estimates
+ // are used for ordering only; actual header/decoder checks remain mandatory.
+ std::vector<uint64_t> estimates;const uint64_t single=woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB);
+ for(NSString *name in lookahead){auto it=_warmImageSizes.find(name.UTF8String?:"");uint64_t bytes=it==_warmImageSizes.end()?0:woh_ios::imageTextureDecodedBytes(it->second[0],it->second[1]);estimates.push_back(bytes<=single?bytes:0);}
+ const size_t promoted=woh_ios::warm_policy::largePromotion(estimates);
+ if(promoted){NSString *name=lookahead[promoted];[lookahead removeObjectAtIndex:promoted];[lookahead insertObject:name atIndex:0];}
+ for(NSString *name in lookahead)[keys addObject:name];
  _lookaheadNames=[lookahead copy];
  NSArray *next=keys.array;if(![next isEqual:_warmNames]){
-  ++_warmListChanges;_warmNames=[next copy];
+  ++_warmListChanges;if(promoted)++_warmLargePromotions;_warmNames=[next copy];
   // Preserve completed attempts for names that remain relevant. Do not
   // invalidate the serial worker simply because another candidate changed.
   [_warmAttempted intersectSet:[NSSet setWithArray:next]];
+  for(NSString *key in [_warmDeferred.allKeys copy])if(![next containsObject:key])[_warmDeferred removeObjectForKey:key];
   for(NSString *key in next)if([_warmCache objectForKey:key])[_warmAttempted addObject:key];
  }
  _warmCandidateCount=next.count;_warmAttemptCount=_warmAttempted.count;
@@ -989,7 +1131,10 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  [self pumpWarm];
 }
 - (void)refreshImageLookahead {if(_state)[self updateWarm:_state];}
-- (void)showState:(NSDictionary *)state {if(_state!=state)_particleAckSent=nil;if(![S(state,@"scene") isEqual:@"title"]||![S(state,@"runtimeEpoch") isEqual:S(_state,@"runtimeEpoch")])_titleHoverActive=NO;NSArray *before=CursorIdentity(_state),*after=CursorIdentity(state);if(!after||![before isEqual:after])_cursorClock.reset();if(!ReadingModeAllowed(state)||!ReadingModeAllowed(_state)||![S(_state,@"runtimeEpoch") isEqual:S(state,@"runtimeEpoch")])_modeClock.reset();if(ReadingModeAllowed(state))_modeClock.setMode([state[@"automatic"] boolValue],[state[@"skipping"] boolValue]);_state=state;[self updateWarm:state];[self setNeedsDisplay];}
+- (void)showState:(NSDictionary *)state {
+ NSInteger kind=0;if([S(state,@"scene") isEqual:@"play"]){if(D(state[@"transition"])||[S(state,@"waiting") isEqual:@"animation"])kind=2;else if([state[@"revealing"] boolValue])kind=1;}
+ if(kind!=_dynamicKind||![S(_state,@"runtimeEpoch") isEqual:S(state,@"runtimeEpoch")])++_dynamicSegment;
+ _dynamicKind=kind;if(_state!=state)_particleAckSent=nil;if(![S(state,@"scene") isEqual:@"title"]||![S(state,@"runtimeEpoch") isEqual:S(_state,@"runtimeEpoch")])_titleHoverActive=NO;NSArray *before=CursorIdentity(_state),*after=CursorIdentity(state);if(!after||![before isEqual:after])_cursorClock.reset();if(!ReadingModeAllowed(state)||!ReadingModeAllowed(_state)||![S(_state,@"runtimeEpoch") isEqual:S(state,@"runtimeEpoch")])_modeClock.reset();if(ReadingModeAllowed(state))_modeClock.setMode([state[@"automatic"] boolValue],[state[@"skipping"] boolValue]);_state=state;[self updateWarm:state];[self setNeedsDisplay];}
 - (void)setTitleMenuSuppressed:(BOOL)suppressed {
  if(_titleMenuSuppressed==suppressed)return;
  _titleMenuSuppressed=suppressed;if(suppressed)_titleHoverActive=NO;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;_captureKey=nil;
@@ -1024,6 +1169,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  BOOL stableStory=![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableStaticBackground"]&&ReadingModeAllowed(state)&&[S(state,@"waiting") isEqual:@"input"]&&!tr&&!D(state[@"screenWave"])&&!ParticleBlocksReuse(state[@"particles"]);if(stableStory)for(id v in A(state[@"layers"]))if(D(D(v)[@"wave"])||D(D(v)[@"noise"])){stableStory=NO;break;}
  reuse=reuse||woh_ios::reading_mode::canReuse(_hasRenderedFrame,_renderedSnapshot==state,_renderedCursorFrame==cursorFrame,_modeClock.visible(),stableStory);
  if(overlap)reuse=NO;
+ NSUInteger transitionGPUStart=_transitionTextOldGPU+_transitionTextNewGPU;
  if(!reuse){
  _frameImages=[NSMutableDictionary dictionary];
  if(tr&&mode==0){NSString *key=[NSString stringWithFormat:@"%@/%@",S(state,@"runtimeEpoch"),tr[@"id"]];if(![_noiseTransitionKey isEqual:key]){_noiseTransitionKey=key;_oldNoiseFrames=[NSMutableDictionary dictionary];for(NSString *k in _noiseFrames){WOHNoiseFrame *src=_noiseFrames[k],*copy=[WOHNoiseFrame new];copy->timeline=src->timeline;copy.layer=src.layer;copy.profile=src.profile;_oldNoiseFrames[k]=copy;}}if(!old||!tr[@"id"]||D(old[@"movie"])){Note(&issue,@"Missing old scene or unsupported video-frame transition");_captureKey=nil;}
@@ -1040,15 +1186,18 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  id<MTLRenderCommandEncoder> final=[cmd renderCommandEncoderWithDescriptor:pass];if(!final){Note(&issue,@"Cannot create display pass");}else{[final setRenderPipelineState:_displayPSO];auto fitPixels=woh_ios::gameCanvas(drawable.texture.width,drawable.texture.height);MTLViewport vp={fitPixels.x,fitPixels.y,fitPixels.w,fitPixels.h,0,1};[final setViewport:vp];MetalParams p;p.kind=1;auto q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);[self encodeQuad:q params:p image:_current palette:_white encoder:final];[self encodeReadingMode:final state:state];[self encodePCMenu:final];[self encodeFrontend:final];[final endEncoding];[cmd presentDrawable:drawable];}
  if(_frameImages){_sceneImages=_frameImages;_frameImages=nil;}
  BOOL didPresent=final!=nil;
+ uint64_t dynamicSegment=_dynamicKind&&!self.hidden?_dynamicSegment:0;
+ BOOL usedTransitionGPU=transitionGPUStart!=_transitionTextOldGPU+_transitionTextNewGPU;
  if(issue||!didPresent)_pipelineFirstEligible=NO;
  unsigned slot=_frameBatch.submit();_pipelinePeak=std::max(_pipelinePeak,(NSUInteger)_frameBatch.pending);_busy=YES;_pending=NO;
  __weak SceneView *weakSelf=self;NSString *ackToSend=[particleAck copy];
  [cmd addCompletedHandler:^(id<MTLCommandBuffer> completed){
+  double completedAt=CACurrentMediaTime();
   NSString *gpuError=completed.status==MTLCommandBufferStatusCompleted?nil:(completed.error.localizedDescription?:@"Metal command failed");
   dispatch_async(dispatch_get_main_queue(),^{
    SceneView *v=weakSelf;if(!v)return;
-   if(!gpuError){++v->_perfCommands;if(didPresent)++v->_perfFrames;double dt=completed.GPUEndTime-completed.GPUStartTime;if(completed.GPUStartTime>0&&dt>=0&&std::isfinite(dt)){++v->_perfGPUFrames;v->_perfGPUSeconds+=dt;}}
-   if(gpuError){if(v->_persistentGlyphTexture||v->_persistentGlyphPages){v->_persistentGlyphFault=YES;[v resetPersistentGlyphAtlas];[v->_gpuTextPages removeAllObjects];} [v->_gpuTextGroups removeAllObjects];++v->_gpuTextGroupEpoch;v->_pipelineFailure=gpuError;v->_staticBackgroundKey=nil;v->_captureKey=nil;v->_hasRenderedFrame=NO;v->_renderedSnapshot=nil;}
+   if(!gpuError){++v->_perfCommands;if(didPresent){++v->_perfFrames;if(!issue&&dynamicSegment&&v->_generation==generation&&v->_dynamicSegment==dynamicSegment)v->_dynamicCadence.record(dynamicSegment,completedAt);}double dt=completed.GPUEndTime-completed.GPUStartTime;if(completed.GPUStartTime>0&&dt>=0&&std::isfinite(dt)){++v->_perfGPUFrames;v->_perfGPUSeconds+=dt;}}
+   if(gpuError){if(usedTransitionGPU&&v->_generation==generation)v->_transitionTextFault=YES;if(v->_persistentGlyphTexture||v->_persistentGlyphPages){v->_persistentGlyphFault=YES;[v resetPersistentGlyphAtlas];[v->_gpuTextPages removeAllObjects];} [v->_gpuTextGroups removeAllObjects];++v->_gpuTextGroupEpoch;v->_pipelineFailure=gpuError;v->_staticBackgroundKey=nil;v->_captureKey=nil;v->_hasRenderedFrame=NO;v->_renderedSnapshot=nil;}
    // Completion callbacks need not arrive in submission order. Only the
    // newest submission may publish a snapshot or acknowledge the runtime.
    if(v->_frameBatch.latest(slot)){
@@ -1096,9 +1245,19 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
 }
 - (NSString *)textPerformanceDiagnostic {
  NSString *base=[NSString stringWithFormat:@"Text builds %lu / hits %lu / background reuse %lu\nText draw avg %.1f ms / upload avg %.1f ms / peak %.1f ms\nCPU frame encode peak %.1f ms (includes image loads)\nGPU text atlas: builds %lu / hits %lu / frames %lu / fallback %lu\nGPU text build avg %.1f ms / peak %.1f ms / encode avg %.1f ms\nGPU text last: %@\nGPU opacity groups: frames %lu / builds %lu / hits %lu / budget 16 MiB\nGPU fallback reasons: %@\nBackground eligible %lu / misses %lu\nBackground block reasons: %@\nFrame pipeline: %@ / overlap %lu / deferred %lu / peak in-flight %lu\n%@",(unsigned long)_textBuilds,(unsigned long)_textHits,(unsigned long)_backgroundHits,_textBuilds?_textDrawMs/_textBuilds:0.,_textBuilds?_textUploadMs/_textBuilds:0.,_textPeakMs,_framePeakMs,(unsigned long)_gpuTextBuilds,(unsigned long)_gpuTextHits,(unsigned long)_gpuTextFrames,(unsigned long)_gpuTextFallbacks,_gpuTextBuilds?_gpuTextBuildMs/_gpuTextBuilds:0.,_gpuTextPeakMs,_gpuTextFrames?_gpuTextEncodeMs/_gpuTextFrames:0.,_gpuTextLast?:@"—",(unsigned long)_gpuTextGroupedFrames,(unsigned long)_gpuTextGroupBuilds,(unsigned long)_gpuTextGroupHits,RenderReasons(_gpuTextReasons),(unsigned long)_backgroundEligible,(unsigned long)_backgroundMisses,RenderReasons(_backgroundReasons),_pipelineFault?@"disabled after Metal error":([NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableFramePipeline"]?@"off":@"on"),(unsigned long)_pipelineOverlaps,(unsigned long)_pipelineDefers,(unsigned long)_pipelinePeak,[_textRenderer rasterCacheDiagnostic]];
+ base=[base stringByAppendingFormat:@"\nGPU transition text: %@ / old GPU %lu/%lu / current GPU %lu/%lu",_transitionTextFault?@"disabled after Metal error":([NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGPUTransitionText"]?@"off":@"on"),(unsigned long)_transitionTextOldGPU,(unsigned long)_transitionTextOldAttempts,(unsigned long)_transitionTextNewGPU,(unsigned long)_transitionTextNewAttempts];
+ base=[base stringByAppendingFormat:@"\nGPU glyph draws: %@ / actual %lu / legacy equivalent %lu / buffered batches %lu / allocated %.2f MiB / allocation failures %lu",[NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGlyphDrawBatch"]?@"off":@"on",(unsigned long)_glyphDrawCalls,(unsigned long)_glyphLegacyDrawCalls,(unsigned long)_glyphBufferedBatches,_glyphBufferBytes/1048576.,(unsigned long)_glyphBufferFailures];
+ base=[base stringByAppendingFormat:@"\nGPU vertex pool: %@ / hits %lu / allocations %lu / fallback %lu / allocated %.2f MiB / resident %.2f MiB / busy %lu/%lu",[NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGlyphVertexPool"]?@"off":@"on",(unsigned long)_glyphPoolHits,(unsigned long)_glyphPoolAllocations,(unsigned long)_glyphPoolFallbacks,_glyphPoolAllocationBytes/1048576.,_glyphPool.bytes()/1048576.,(unsigned long)_glyphPool.busyCount(),(unsigned long)woh_ios::glyph_pool::slots];
  return [base stringByAppendingFormat:@"\nPersistent glyph atlas: %@ / pages %lu / hits %lu / uploads %lu (%.2f MiB) / rotations %lu / fallback %lu / resident slots %lu",_persistentGlyphFault?@"disabled after Metal error":([NSUserDefaults.standardUserDefaults boolForKey:@"woh.disablePersistentGlyphAtlas"]?@"off":@"on"),(unsigned long)_persistentGlyphPages,(unsigned long)_persistentGlyphHits,(unsigned long)_persistentGlyphUploads,_persistentGlyphBytes/1048576.,(unsigned long)_persistentGlyphRotations,(unsigned long)_persistentGlyphFallbacks,(unsigned long)_persistentGlyphSlots.count];
 }
-- (NSDictionary<NSString *,NSNumber *> *)takePerformanceSample {NSDictionary *sample=@{@"frames":@(_perfFrames),@"commands":@(_perfCommands),@"loadingImages":@(_warmBusy?1:0),@"failedImages":@(_failedImages.count),@"gpuFrames":@(_perfGPUFrames),@"gpuSeconds":@(_perfGPUSeconds),@"renderWidth":@(_renderWidth),@"renderHeight":@(_renderHeight),@"cacheHits":@(_cacheHits),@"cacheMisses":@(_cacheMisses),@"warmHits":@(_warmCacheHits),@"warmLoads":@(_warmLoads),@"warmBytes":@(_warmBytes),@"warmCandidates":@(_warmCandidateCount),@"warmAttempted":@(_warmAttemptCount),@"warmFailures":@(_warmFailures),@"warmOversize":@(_warmOversizeSkips)};_perfFrames=_perfGPUFrames=_perfCommands=0;_perfGPUSeconds=0;_cacheHits=_cacheMisses=_warmCacheHits=_warmLoads=_warmBytes=0;return sample;}
+- (NSString *)sessionPerformanceDiagnostic {
+ const auto& t=_imageTotals;const auto& d=_dynamicCadence;
+ NSString *cacheRate=t.count()?[NSString stringWithFormat:@"%.1f%%",t.cachePercent()]:@"—";
+ NSString *rescue=t.warm+t.cold?[NSString stringWithFormat:@"%.1f%%",t.warmRescuePercent()]:@"—";
+ NSString *cadence=d.intervals?[NSString stringWithFormat:@"%.1f FPS / avg %.2f ms / peak %.2f ms",d.fps(),1000*d.totalSeconds/d.intervals,1000*d.peakSeconds]:@"—";
+ return [NSString stringWithFormat:@"Session image lookups: normal %llu / warm %llu / cold %llu / warm produced %llu / total cache %@ / warm rescue %@\nDynamic completion cadence: %@ / frames %llu / intervals %llu / >33.3ms %llu / >50ms %llu",(unsigned long long)t.normal,(unsigned long long)t.warm,(unsigned long long)t.cold,(unsigned long long)t.produced,cacheRate,rescue,cadence,(unsigned long long)d.completed,(unsigned long long)d.intervals,(unsigned long long)d.over33,(unsigned long long)d.over50];
+}
+- (NSDictionary<NSString *,NSNumber *> *)takePerformanceSample {NSDictionary *sample=@{@"dynamicFPS":@(_dynamicCadence.fps()),@"dynamicIntervals":@(_dynamicCadence.intervals),@"warmRescuePercent":@(_imageTotals.warmRescuePercent()),@"warmRescueDemand":@(_imageTotals.warm+_imageTotals.cold),@"frames":@(_perfFrames),@"commands":@(_perfCommands),@"loadingImages":@(_warmBusy?1:0),@"failedImages":@(_failedImages.count),@"gpuFrames":@(_perfGPUFrames),@"gpuSeconds":@(_perfGPUSeconds),@"renderWidth":@(_renderWidth),@"renderHeight":@(_renderHeight),@"cacheHits":@(_cacheHits),@"cacheMisses":@(_cacheMisses),@"warmHits":@(_warmCacheHits),@"warmLoads":@(_warmLoads),@"warmBytes":@(_warmBytes),@"warmCandidates":@(_warmCandidateCount),@"warmAttempted":@(_warmAttemptCount),@"warmFailures":@(_warmFailures),@"warmOversize":@(_warmOversizeSkips)};_perfFrames=_perfGPUFrames=_perfCommands=0;_perfGPUSeconds=0;_cacheHits=_cacheMisses=_warmCacheHits=_warmLoads=_warmBytes=0;return sample;}
 - (void)retryFrame {++_renderRevision;_renderedSnapshot=nil;[self setNeedsDisplay];}
 - (void)retryFailedImages {_staticBackgroundKey=nil;_staticBackground=nil;[_failedImages removeAllObjects];_captureKey=nil;_hasRenderedFrame=NO;[self retryFrame];}
 - (void)hardwareHover:(UIHoverGestureRecognizer *)g {if(g.state==UIGestureRecognizerStateBegan||g.state==UIGestureRecognizerStateChanged)[self mouseHoverAt:[g locationInView:self] playSound:YES];else if(g.state==UIGestureRecognizerStateEnded||g.state==UIGestureRecognizerStateCancelled)[self mouseLeave];}

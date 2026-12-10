@@ -59,7 +59,33 @@ static std::vector<uint8_t> shadowLookaheadChs(bool opaque=false){
     for(int i=0;i<7;++i)push(0);push(0x80000000u);push(0x80000000u);str("CC");for(int i=0;i<6;++i)push(0);str("default_image");push(2);code.push_back(0x240);
     code.push_back(0xf4);for(auto p:patches)code[p.first]=uint32_t(code.size()*4+p.second);return chs(code,suffix);
 }
+static std::vector<uint8_t> seededCloneChs(int mutation){
+    std::vector<uint32_t> code;std::string suffix;std::vector<std::pair<size_t,size_t>> patches;
+    auto push=[&](uint32_t v){code.push_back(0);code.push_back(v);};
+    auto str=[&](const std::string& v){code.push_back(3);patches.push_back({code.size(),suffix.size()});code.push_back(0);suffix+=v;suffix.push_back(0);};
+    push(7);code.push_back(0x300);
+    if(mutation==1){push(5);code.push_back(0x241);} // delete source
+    if(mutation==2){push(9);push(8);push(5);code.push_back(0x256);} // y,x,id
+    if(mutation==3)code.push_back(0x222); // opaque invalidation
+    if(mutation==4){push(uint32_t(-1));code.push_back(0x241);} // clear all
+    if(mutation==5){push(6);code.push_back(0x241);} // unrelated delete
+    code.push_back(0x223);
+    push(5);for(int n=0;n<9;++n)push(0x80000000u);str("CC");for(int n=0;n<6;++n)push(0);
+    str("future");push(7);code.push_back(0x242);
+    // Clone the just-created layer, including both inherited coordinates.
+    push(7);for(int n=0;n<9;++n)push(0x80000000u);str("CC");for(int n=0;n<6;++n)push(0);push(0);push(8);code.push_back(0x242);
+    code.push_back(0xf4);for(auto p:patches)code[p.first]=uint32_t(code.size()*4+p.second);return chs(code,suffix);
+}
 static void runAll(){
+    for(int mutation=0;mutation<=5;++mutation){
+        TestHost h;h.modules["test.chs"]=seededCloneChs(mutation);Machine m(h);m.start("test");check(m.run()==Flow::Yield,"seeded clone yields");auto before=m.saveState();
+        ImageLookaheadSources seeds{{5,{"source.mzp",3,4}}};auto scan=m.upcomingImageScan(seeds);
+        if(mutation==0||mutation==5)check(scan.names==std::vector<std::string>{"future_03_04.mzp"}&&scan.malformedImageCalls==0,"seeded clone and chained inheritance");
+        else if(mutation==2)check(scan.names==std::vector<std::string>{"future_08_09.mzp"}&&scan.malformedImageCalls==0,"direct variant update tracks shadow source");
+        else check(scan.names.empty()&&scan.malformedImageCalls==2,"source invalidation prevents stale inheritance");
+        check(m.saveState()==before&&h.calls==1&&seeds.at(5).x==3,"seed scan leaves VM, Host and seed untouched");
+    }
+
     {
         TestHost h;h.modules["test.chs"]=shadowLookaheadChs();Machine m(h);m.start("test");check(m.run()==Flow::Yield,"shadow fixture yields");
         const auto before=m.saveState();auto scan=m.upcomingImageScan();
@@ -171,4 +197,4 @@ static void runAll(){
         Machine restored(h);restored.loadState(m.saveState());restored.resume();check(restored.run()==Flow::Halt&&restored.moduleName()=="next.chs","replacement chapter persists across save and load");
     }
 }
-int main(){try{runAll();std::cout<<"26 VM behavioral cases passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<"\n";return 1;}}
+int main(){try{runAll();std::cout<<"32 VM behavioral cases passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<"\n";return 1;}}

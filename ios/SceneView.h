@@ -36,6 +36,7 @@
 - (void)retryFrame;
 - (void)retryFailedImages;
 - (NSString *)imageLoadDiagnostic;
+- (NSString *)sessionPerformanceDiagnostic;
 - (NSString *)textPerformanceDiagnostic;
 - (void)refreshTextCursorAtTime:(CFTimeInterval)time;
 - (void)suspendTextCursor;

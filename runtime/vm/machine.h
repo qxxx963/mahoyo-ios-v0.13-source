@@ -9,6 +9,13 @@
 
 namespace mahoyo::vm {
 enum class Flow { Continue, Yield, Halt };
+// Copy-only advisory source identities; no Host callbacks during analysis.
+struct ImageLookaheadSource {
+    std::string base;
+    uint32_t x=0,y=0;
+    bool operator==(const ImageLookaheadSource& other) const {return base==other.base&&x==other.x&&y==other.y;}
+};
+using ImageLookaheadSources=std::map<uint32_t,ImageLookaheadSource>;
 struct ImageLookaheadScan {
     std::vector<std::string> names;
     uint32_t instructionsScanned = 0;
@@ -67,7 +74,7 @@ public:
     uint32_t pc() const { return pc_; }
     uint32_t modulePc() const;
     // Advisory lexical scan: never executes instructions or modifies VM state.
-    ImageLookaheadScan upcomingImageScan() const;
+    ImageLookaheadScan upcomingImageScan(const ImageLookaheadSources& initial={}) const;
     std::vector<std::string> upcomingImageNames() const;
     bool sameExecutionPoint(const Machine& other) const;
     const std::string& moduleName() const;
