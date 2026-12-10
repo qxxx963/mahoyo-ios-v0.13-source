@@ -3,6 +3,7 @@
 #include "PackedAssets.h"
 #include "HistoryFrontend.h"
 #include "SettingsMath.h"
+#include "FrontendUpdatePolicy.h"
 #include "SystemSound.h"
 #include <memory>
 #import <AVFoundation/AVFoundation.h>
@@ -34,6 +35,8 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
 @end
 @implementation MediaSession {
     woh_ios::BgmDuck _bgmDuck;
+    woh_ios::FrontendTiming _audioSetupTiming,_audioPlayTiming;
+    NSString *_audioSetupPeakChannel,*_audioPlayPeakChannel;
     NSDictionary<NSString *,NSNumber *> *_volumeSettings; float _historyBaseGain,_movieBaseGain; int _historyActorSlot;
     NSURL *_root; NSDictionary *_files; NSString *_language;
     NSMutableArray *_systemPlayers; NSUInteger _systemSlot; CFTimeInterval _lastSystemSoundTime; NSInteger _lastSystemSoundID; BOOL _systemSoundSuspended;
@@ -129,9 +132,10 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
             if([channel isEqual:@"bgm"])[self retire:t duration:MAX(0,MN(a[@"oldFadeOutMs"]))];else{[t.player stop];}
             t=[AudioTrack new];t.channel=channel;t.token=token;t.path=path;_tracks[channel]=t;
             if(path.length&&![a[@"stop"] boolValue]){
-                NSError *error=nil;VorbisPlayer *p=nil;NSString *name=[self mediaName:path];
+                CFTimeInterval setupStart=CACurrentMediaTime();NSError *error=nil;VorbisPlayer *p=nil;NSString *name=[self mediaName:path];
                 try{if([name hasSuffix:@".hw"]&&_packed)p=[[VorbisPlayer alloc]initWithEngine:_engine range:_packed->range(name.UTF8String) loop:[a[@"loop"] boolValue] region:MD(a[@"loopRegion"]) error:&error];}
                 catch(const std::exception& e){error=[NSError errorWithDomain:@"MahoyoMedia" code:4 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithUTF8String:e.what()]}];}
+                if(_audioSetupTiming.add((CACurrentMediaTime()-setupStart)*1000.))_audioSetupPeakChannel=[channel copy];
                 if(!p){[self finishTrack:t success:NO reason:error.localizedDescription?:@"Missing packed audio"];continue;}
                 t.player=p;if([[self categoryForChannel:channel] isEqual:@"voice"])[self markActorSeen:[self actorSlot:path]];__weak MediaSession *weakSelf=self;__weak AudioTrack *weakTrack=t;
                 p.onFinished=^(BOOL success,NSString *reason){MediaSession *s=weakSelf;AudioTrack *track=weakTrack;if(!s||!track)return;if(s->_retiring==track)[s clearRetiring];else if(s->_tracks[track.channel]==track)[s finishTrack:track success:success reason:reason];};
@@ -140,7 +144,7 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
         // Approximate Android's cubic stereo pan with AVAudioPlayerNode balance.
         double q=(MAX(0,MIN(128,MN(a[@"pan"],64)))-64)/64.;double attenuation=pow(10.,-fabs(q*q*q)*5.);
         t.baseGain=Gain(a[@"volume"]);t.player.volume=[self trackGain:t];t.player.pan=(float)((q>=0?1:-1)*(1-attenuation));
-        if(t.player&&[self allowed]&&!t.player.playing&&!t.finished&&![t.player play])[self finishTrack:t success:NO reason:@"play audio failed"];
+        if(t.player&&[self allowed]&&!t.player.playing&&!t.finished){CFTimeInterval playStart=CACurrentMediaTime();BOOL ok=[t.player play];if(_audioPlayTiming.add((CACurrentMediaTime()-playStart)*1000.))_audioPlayPeakChannel=[channel copy];if(!ok)[self finishTrack:t success:NO reason:@"play audio failed"];}
     }
 }
 - (void)stopMovie {
@@ -200,6 +204,9 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
     id clips=request[@"clips"];if(![clips isKindOfClass:NSArray.class]||[clips count]==0||[clips count]>512){[self finishHistory:NO];return;}
     _historyClips=[clips copy];[self nextHistoryClip];
 }
+- (NSString *)performanceDiagnostic {
+ return [NSString stringWithFormat:@"Media audio setup: %llu / avg %.2f ms / peak %.2f ms (%@); play (incl initial refill): %llu / avg %.2f ms / peak %.2f ms (%@)", (unsigned long long)_audioSetupTiming.count,_audioSetupTiming.average(),_audioSetupTiming.peak,_audioSetupPeakChannel?:@"—",(unsigned long long)_audioPlayTiming.count,_audioPlayTiming.average(),_audioPlayTiming.peak,_audioPlayPeakChannel?:@"—"];
+}
 - (void)update:(NSDictionary *)snapshot {if(!_root)return;_language=MS(snapshot[@"language"]);[self updateAudio:snapshot[@"audio"]];[self updateHistoryReplay:[snapshot[@"scene"] isEqual:@"history"]?MD(snapshot[@"historyReplay"]):nil];[self updateMovie:MD(snapshot[@"movie"])];}
 - (void)poll:(CFTimeInterval)time {
     BOOL allow=[self allowed];double dt=_lastPoll>0?MAX(0,MIN(0.25,time-_lastPoll)):0;_lastPoll=time;
@@ -213,6 +220,6 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
         [player seekToTime:CMTimeMake((int64_t)MIN(_seekTarget,_movieDuration),1000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL done){dispatch_async(dispatch_get_main_queue(),^{MediaSession *s=weakSelf;if(!s||s->_movie!=player||s->_seekActive!=serial)return;s->_seeking=NO;if(!done){[s movieError:@"Movie seek failed"];return;}s->_seekDone=serial;if(serial==s->_seekRequested)[s emitMovie:@"movieSeeked" payload:[s moviePayload]];});}];return;}
     [self syncPlayback];if(!_seeking&&!_moviePaused&&_seekDone==_seekRequested&&time-_lastPosition>=0.1){_lastPosition=time;[self emitMovie:@"moviePosition" payload:[self moviePayload]];}
 }
-- (void)close {++_generation;[self clearSystemSounds];[self cancelHistory];[self stopMovie];[self clearRetiring];for(AudioTrack *t in _tracks.allValues){[t.player stop];}[_tracks removeAllObjects];[_engine stop];_engine=nil;_packed.reset();_root=nil;_files=nil;_lastPoll=0;_bgmDuck=woh_ios::BgmDuck{};}
+- (void)close {++_generation;[self clearSystemSounds];[self cancelHistory];[self stopMovie];[self clearRetiring];for(AudioTrack *t in _tracks.allValues){[t.player stop];}[_tracks removeAllObjects];[_engine stop];_engine=nil;_packed.reset();_root=nil;_files=nil;_lastPoll=0;_bgmDuck=woh_ios::BgmDuck{};_audioSetupTiming={};_audioPlayTiming={};_audioSetupPeakChannel=nil;_audioPlayPeakChannel=nil;}
 - (void)dealloc {if(_interruptObserver)[NSNotificationCenter.defaultCenter removeObserver:_interruptObserver];[self close];}
 @end

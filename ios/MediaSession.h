@@ -6,6 +6,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic,copy,nullable) void (^onEvent)(NSString *type, NSString *payload);
 - (BOOL)openRoot:(NSURL *)root error:(NSError **)error;
 - (void)update:(NSDictionary *)snapshot;
+- (NSString *)performanceDiagnostic;
 - (void)setVolumeSettings:(NSDictionary<NSString *,NSNumber *> *)settings;
 - (void)setSuspended:(BOOL)suspended;
 - (void)playSystemSound:(NSInteger)sound;

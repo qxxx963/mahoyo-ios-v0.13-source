@@ -32,6 +32,12 @@ inline uint32_t imageTextureSample(uint32_t width, uint32_t height) {
     return low;
 }
 
+// Exact RGBA cost after the same safe sampling used by the visible loader.
+inline uint64_t imageTextureDecodedBytes(uint32_t width, uint32_t height) {
+    const auto sample=imageTextureSample(width,height);
+    return sample ? imageTextureCeilDiv(width,sample)*imageTextureCeilDiv(height,sample)*4 : 0;
+}
+
 // Map original source-pixel coordinates into a sampled texture. Integer box
 // sampling rounds the start down and end up so cropped sprites keep edge pixels.
 inline double imageTextureSourceStart(double coordinate, uint32_t sample, double scale) {

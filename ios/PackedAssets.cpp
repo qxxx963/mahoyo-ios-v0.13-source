@@ -21,13 +21,17 @@ std::vector<uint8_t> PackedAssets::read(const std::string& name,size_t cap)const
 mahoyo::assets::Image PackedAssets::image(const std::string& primary,const std::string& alias)const{auto a=read(primary);if(alias.empty())return mahoyo::assets::decodeImage({a.data(),a.size()});auto b=read(alias);return mahoyo::assets::decodeComposed({a.data(),a.size()},{b.data(),b.size()});}
 mahoyo::assets::Image PackedAssets::imageForTexture(const std::string& primary,const std::string& alias,
                                                         uint32_t *sampleOut,uint32_t *sourceWidthOut,
-                                                        uint32_t *sourceHeightOut)const{
+                                                        uint32_t *sourceHeightOut,size_t maxDecodedBytes)const{
  auto a=read(primary);auto info=mahoyo::assets::imageInfo({a.data(),a.size()});
  auto sample=imageTextureSample(info.width,info.height);
  if(!sample)throw Error("Invalid image dimensions: "+primary);
  if(sampleOut)*sampleOut=sample;
  if(sourceWidthOut)*sourceWidthOut=info.width;
  if(sourceHeightOut)*sourceHeightOut=info.height;
+ const auto decodedBytes=imageTextureDecodedBytes(info.width,info.height);
+ // Reject before allocating RGBA or reading the optional patch. Zero means
+ // the unchanged visible loader uses only the normal Metal safety bounds.
+ if(maxDecodedBytes&&decodedBytes>maxDecodedBytes)throw TextureBudgetExceeded(decodedBytes);
  if(alias.empty())return mahoyo::assets::decodeComposed({a.data(),a.size()},{nullptr,0},{},sample);
  auto b=read(alias);return mahoyo::assets::decodeComposed({a.data(),a.size()},{b.data(),b.size()},{},sample);
 }

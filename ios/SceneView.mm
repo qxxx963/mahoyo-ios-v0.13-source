@@ -124,7 +124,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  NSURL *_root; NSDictionary *_recipes,*_state;
  NSCache<NSString *,WOHMetalImage *> *_cache,*_warmCache;
  NSArray<NSString *> *_warmNames; NSArray<NSString *> *_lookaheadNames; NSMutableSet<NSString *> *_warmAttempted;
- dispatch_queue_t _warmQueue; BOOL _warmBusy; NSUInteger _warmEpoch,_warmDiscarded,_warmListChanges;
+ dispatch_queue_t _warmQueue; BOOL _warmBusy; NSUInteger _warmEpoch,_warmDiscarded,_warmListChanges,_warmLateKept,_warmDuplicate,_warmVisibleWhileBusy,_warmBudgetRejected; NSString *_warmBusyName; NSUInteger _warmBusyEpoch;
  // Main-thread only. Hold the images used by the previous and current frame,
  // independently of NSCache eviction. Release obsolete images after encoding.
  NSMutableDictionary<NSString *,WOHMetalImage *> *_sceneImages,*_frameImages;
@@ -203,7 +203,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 - (void)resetPersistentGlyphAtlas {
  _persistentGlyphTexture=nil;_persistentGlyphSlots=nil;_persistentGlyphPack=woh_ios::gpu_text::Packer{};
 }
-- (void)memoryWarning:(NSNotification *)note {[self resetPersistentGlyphAtlas];_pipelineSpare=nil;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;++_renderRevision;_renderedSnapshot=nil;[_localizedNames removeAllObjects];[_frontendCache removeAllObjects];[_titleArtCache removeAllObjects];++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];_warmCandidateCount=_warmAttemptCount=0;_warmTotalLoads=_warmTotalBytes=_warmFailures=_warmOversizeSkips=0;_warmListChanges=_warmDiscarded=0;_warmLastResult=@"memory warning: prefetch caches cleared";[_warmCache removeAllObjects];[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_captureKey=nil;[self setNeedsDisplay];}
+- (void)memoryWarning:(NSNotification *)note {[self resetPersistentGlyphAtlas];_pipelineSpare=nil;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;++_renderRevision;_renderedSnapshot=nil;[_localizedNames removeAllObjects];[_frontendCache removeAllObjects];[_titleArtCache removeAllObjects];++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];_warmCandidateCount=_warmAttemptCount=0;_warmTotalLoads=_warmTotalBytes=_warmFailures=_warmOversizeSkips=0;_warmListChanges=_warmDiscarded=_warmLateKept=_warmDuplicate=_warmVisibleWhileBusy=_warmBudgetRejected=0;_warmLastResult=@"memory warning: prefetch caches cleared";[_warmCache removeAllObjects];[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_captureKey=nil;[self setNeedsDisplay];}
 - (id<MTLTexture>)textureWidth:(NSUInteger)w height:(NSUInteger)h bytes:(const void *)bytes {
  if(!woh_ios::imageTextureFits((uint32_t)w,(uint32_t)h)||!bytes)return nil;
  MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];d.storageMode=MTLStorageModeShared;d.usage=MTLTextureUsageShaderRead;
@@ -255,7 +255,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  if(!_queue||!_current||!_old||!_destination||!_white||!_effect){if(error)*error=[NSError errorWithDomain:@"MahoyoMetal" code:3 userInfo:@{NSLocalizedDescriptionKey:@"Cannot allocate Metal frame textures"}];return NO;}return YES;
 }
 - (BOOL)openRoot:(NSURL *)root error:(NSError **)error {
- [self clearPCMenuForOwner:nil];[self resetPersistentGlyphAtlas];_persistentGlyphHits=_persistentGlyphUploads=_persistentGlyphBytes=_persistentGlyphPages=_persistentGlyphRotations=_persistentGlyphFallbacks=0;_persistentGlyphFault=NO;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;_textBuilds=_textHits=_backgroundHits=_backgroundEligible=_backgroundMisses=0;_gpuTextBuilds=_gpuTextHits=_gpuTextFrames=_gpuTextFallbacks=0;_gpuTextGroupBuilds=_gpuTextGroupHits=_gpuTextGroupedFrames=0;_gpuTextBuildMs=_gpuTextEncodeMs=_gpuTextPeakMs=0;_gpuTextLast=nil;[_gpuTextReasons removeAllObjects];[_backgroundReasons removeAllObjects];_textDrawMs=_textUploadMs=_textPeakMs=_framePeakMs=0;[_localizedNames removeAllObjects];[_titleArtCache removeAllObjects];++_generation;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];[_warmCache removeAllObjects];_state=nil;_titleHoverActive=NO;_captureKey=nil;[_noiseFrames removeAllObjects];_oldNoiseFrames=nil;_noiseTransitionKey=nil;_root=root;_packed.reset();[_textRenderer setBitmapAssets:_packed translatedOrUnknown:YES];_recipes=@{};[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;_lastImageLoad=nil;_peakImageLoad=nil;_peakImageLoadMs=0;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_cursorClock.reset();_modeClock.reset();_modeArtTried=NO;_modeAtlas=nil;_modeRing=nil;
+ [self clearPCMenuForOwner:nil];[self resetPersistentGlyphAtlas];_persistentGlyphHits=_persistentGlyphUploads=_persistentGlyphBytes=_persistentGlyphPages=_persistentGlyphRotations=_persistentGlyphFallbacks=0;_persistentGlyphFault=NO;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;_textBuilds=_textHits=_backgroundHits=_backgroundEligible=_backgroundMisses=0;_gpuTextBuilds=_gpuTextHits=_gpuTextFrames=_gpuTextFallbacks=0;_gpuTextGroupBuilds=_gpuTextGroupHits=_gpuTextGroupedFrames=0;_gpuTextBuildMs=_gpuTextEncodeMs=_gpuTextPeakMs=0;_gpuTextLast=nil;[_gpuTextReasons removeAllObjects];[_backgroundReasons removeAllObjects];_textDrawMs=_textUploadMs=_textPeakMs=_framePeakMs=0;[_localizedNames removeAllObjects];[_titleArtCache removeAllObjects];++_generation;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];[_warmCache removeAllObjects];_warmLateKept=_warmDuplicate=_warmVisibleWhileBusy=_warmBudgetRejected=0;_state=nil;_titleHoverActive=NO;_captureKey=nil;[_noiseFrames removeAllObjects];_oldNoiseFrames=nil;_noiseTransitionKey=nil;_root=root;_packed.reset();[_textRenderer setBitmapAssets:_packed translatedOrUnknown:YES];_recipes=@{};[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;_lastImageLoad=nil;_peakImageLoad=nil;_peakImageLoadMs=0;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_cursorClock.reset();_modeClock.reset();_modeArtTried=NO;_modeAtlas=nil;_modeRing=nil;
  if(![self setupMetal:error])return NO;
  @try {try {
   NSURL *archives=[root URLByAppendingPathComponent:@"archives" isDirectory:YES];if([NSFileManager.defaultManager fileExistsAtPath:archives.path])_packed=std::make_shared<woh_ios::PackedAssets>(archives.fileSystemRepresentation);
@@ -382,6 +382,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  cached=[_warmCache objectForKey:name];
  if(cached){++_warmCacheHits;[_warmCache removeObjectForKey:name];[_cache setObject:cached forKey:name cost:cached.texture.width*cached.texture.height*4];if(_frameImages)_frameImages[name]=cached;return cached;}
  ++_cacheMisses;
+ if(_warmBusy&&_warmBusyEpoch==_warmEpoch&&[_warmBusyName isEqual:name])++_warmVisibleWhileBusy;
  NSString *failure=_failedImages[name];if(failure.length){[self recordAssetWarning:name reason:failure];return _missingImage;}
  CFTimeInterval start=CACurrentMediaTime();WOHMetalImage *prepared=nil;
  @autoreleasepool {
@@ -407,8 +408,8 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 }
 - (NSString *)imageLoadDiagnostic {
  uint64_t bytes=0;for(WOHMetalImage *image in _sceneImages.allValues)bytes+=uint64_t(image.texture.width)*image.texture.height*4;
- NSDictionary *scan=D(_state[@"imageLookaheadStats"]);NSString *scanText=[NSString stringWithFormat:@"scanned %@ / image ops %@ / malformed %@ / control flow %@ / recognized %@ / inventory miss %@ / accepted %@ / stop %@",scan[@"scanned"]?:@"—",scan[@"imageOpcodes"]?:@"—",scan[@"malformed"]?:@"—",scan[@"controlFlow"]?:@"—",scan[@"recognized"]?:@"—",scan[@"inventoryMisses"]?:@"—",scan[@"accepted"]?:@"—",scan[@"stop"]?:@"—"];
- return [NSString stringWithFormat:@"Visible: synchronous / pinned %lu (%.1f MiB)\nMemory headroom: %.1f MiB / warm budget %lu MiB / single image %lu MiB (effective budget %lu MiB)\nWarm: candidates %lu / attempted %lu / busy %@ / total %lu (%.1f MiB) / failed %lu / oversize %lu\nWarm list changes %lu / discarded %lu\nWarm names: %@\nLookahead candidates: %@\nLookahead scan: %@\nWarm last: %@\nLast image: %@\nPeak image: %@",(unsigned long)_sceneImages.count,bytes/1048576.,os_proc_available_memory()/1048576.,(unsigned long)_warmCacheBudgetMiB,(unsigned long)_warmImageLimitMiB,(unsigned long)(woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB)/1048576),(unsigned long)_warmCandidateCount,(unsigned long)_warmAttemptCount,_warmBusy?@"yes":@"no",(unsigned long)_warmTotalLoads,_warmTotalBytes/1048576.,(unsigned long)_warmFailures,(unsigned long)_warmOversizeSkips,(unsigned long)_warmListChanges,(unsigned long)_warmDiscarded,[_warmNames componentsJoinedByString:@", "]?:@"—",[_lookaheadNames componentsJoinedByString:@", "]?:@"—",scanText,_warmLastResult?:@"—",_lastImageLoad?:@"—",_peakImageLoad?:@"—"];
+ NSDictionary *scan=D(_state[@"imageLookaheadStats"]);NSString *scanText=[NSString stringWithFormat:@"scanned %@ / image ops %@ / malformed %@ / control flow %@ / recognized %@ / inventory miss %@ / accepted %@ / stop %@ / reasons %@ / last reject %@",scan[@"scanned"]?:@"—",scan[@"imageOpcodes"]?:@"—",scan[@"malformed"]?:@"—",scan[@"controlFlow"]?:@"—",scan[@"recognized"]?:@"—",scan[@"inventoryMisses"]?:@"—",scan[@"accepted"]?:@"—",scan[@"stop"]?:@"—",scan[@"rejectReasons"]?:@"—",scan[@"lastRejected"]?:@"—"];
+ return [NSString stringWithFormat:@"Visible: synchronous / pinned %lu (%.1f MiB)\nMemory headroom: %.1f MiB / warm budget %lu MiB / single image %lu MiB (effective budget %lu MiB)\nWarm: candidates %lu / attempted %lu / busy %@ / total %lu (%.1f MiB) / failed %lu / oversize %lu\nWarm list changes %lu / discarded %lu\nWarm outcomes: late kept %lu / duplicate %lu / visible while busy %lu / budget precheck %lu\nWarm names: %@\nLookahead candidates: %@\nLookahead scan: %@\nWarm last: %@\nLast image: %@\nPeak image: %@",(unsigned long)_sceneImages.count,bytes/1048576.,os_proc_available_memory()/1048576.,(unsigned long)_warmCacheBudgetMiB,(unsigned long)_warmImageLimitMiB,(unsigned long)(woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB)/1048576),(unsigned long)_warmCandidateCount,(unsigned long)_warmAttemptCount,_warmBusy?@"yes":@"no",(unsigned long)_warmTotalLoads,_warmTotalBytes/1048576.,(unsigned long)_warmFailures,(unsigned long)_warmOversizeSkips,(unsigned long)_warmListChanges,(unsigned long)_warmDiscarded,(unsigned long)_warmLateKept,(unsigned long)_warmDuplicate,(unsigned long)_warmVisibleWhileBusy,(unsigned long)_warmBudgetRejected,[_warmNames componentsJoinedByString:@", "]?:@"—",[_lookaheadNames componentsJoinedByString:@", "]?:@"—",scanText,_warmLastResult?:@"—",_lastImageLoad?:@"—",_peakImageLoad?:@"—"];
 }
 
 - (id<MTLTexture>)palette:(int)mode {
@@ -894,7 +895,8 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
 - (void)pumpWarm {
  // Keep one bounded worker: large image decode and Metal upload happen off the
  // main thread, but multiple large images are never decoded concurrently.
- if(_warmBusy||!_packed||[S(_state,@"waiting") isEqual:@"transitionReady"])return;
+ if(_warmBusy||!_packed||!_warmNames.count||[S(_state,@"waiting") isEqual:@"transitionReady"])return;
+ if(!woh_ios::warmCanStart(os_proc_available_memory()))return;
  NSString *name=nil;
  for(NSString *candidate in _warmNames){
   if([_warmAttempted containsObject:candidate]||_sceneImages[candidate]||[_cache objectForKey:candidate]||[_warmCache objectForKey:candidate])continue;
@@ -904,20 +906,19 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
    _warmLastResult=[NSString stringWithFormat:@"%@ skipped (loose PNG uses normal loader)",candidate];
    continue;
   }
-  if([_lookaheadNames containsObject:candidate]&&os_proc_available_memory()<256ULL*1024*1024)continue;
   name=candidate;break;
  }
  if(!name)return;
  [_warmAttempted addObject:name];_warmAttemptCount=_warmAttempted.count;_warmBusy=YES;
- NSUInteger epoch=_warmEpoch;const size_t limit=woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB);auto packed=_packed;NSDictionary *recipe=D(_recipes[name]);NSString *primary=S(recipe,@"primary"),*alias=S(recipe,@"alias");if(!primary.length)primary=name;
+ NSUInteger epoch=_warmEpoch;_warmBusyEpoch=epoch;_warmBusyName=name;const size_t limit=woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB);auto packed=_packed;NSDictionary *recipe=D(_recipes[name]);NSString *primary=S(recipe,@"primary"),*alias=S(recipe,@"alias");if(!primary.length)primary=name;
  _warmLastResult=[NSString stringWithFormat:@"%@ decoding",name];
  __weak SceneView *weakSelf=self;
  dispatch_async(_warmQueue,^{@autoreleasepool{
   std::shared_ptr<mahoyo::assets::Image> pixels;uint32_t sample=1,sourceW=0,sourceH=0;
-  NSString *outcome=@"decode failed";BOOL oversize=NO;
+  NSString *outcome=@"decode failed";BOOL oversize=NO,budgetRejected=NO;
   try{
    if(packed->contains(primary.UTF8String)){
-    auto value=packed->imageForTexture(primary.UTF8String,alias.UTF8String,&sample,&sourceW,&sourceH);
+    auto value=packed->imageForTexture(primary.UTF8String,alias.UTF8String,&sample,&sourceW,&sourceH,limit);
     if(woh_ios::warmImageFits(value.width,value.height,value.rgba.size(),limit)){
      pixels=std::make_shared<mahoyo::assets::Image>(std::move(value));outcome=@"decoded";
     } else {
@@ -925,7 +926,8 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
      outcome=oversize?[NSString stringWithFormat:@"decoded image %.1f MiB exceeds %lu MiB warm limit",bytes/1048576.,(unsigned long)(limit/1048576)]:@"decoded image has invalid dimensions/byte count";
     }
    } else outcome=@"asset not present in packed archive";
-  }catch(const std::exception &e){outcome=[NSString stringWithUTF8String:e.what()]?:@"HFA decode exception";}
+  }catch(const woh_ios::TextureBudgetExceeded &e){oversize=YES;budgetRejected=YES;outcome=[NSString stringWithFormat:@"sampled image %.1f MiB exceeds %lu MiB warm limit (before decode)",e.bytes/1048576.,(unsigned long)(limit/1048576)];}
+  catch(const std::exception &e){outcome=[NSString stringWithUTF8String:e.what()]?:@"HFA decode exception";}
   SceneView *owner=weakSelf;WOHMetalImage *prepared=nil;
   if(owner&&pixels){
    prepared=[WOHMetalImage new];
@@ -936,15 +938,26 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
    prepared.sourceScaleX=sourceW?(CGFloat)pixels->width/(CGFloat)sourceW:1.;prepared.sourceScaleY=sourceH?(CGFloat)pixels->height/(CGFloat)sourceH:1.;
    if(prepared.texture)outcome=@"decoded + Metal uploaded";else outcome=@"Metal texture allocation/upload failed";
   }
+  // Metal replaceRegion has copied the pixels. Do not retain the potentially
+  // large CPU buffer in the main-queue block while the UI is busy.
+  const NSUInteger cost=pixels?pixels->rgba.size():0;pixels.reset();
   NSString *result=[NSString stringWithFormat:@"%@ / %@ / sample %u",name,outcome,(unsigned)sample];
   dispatch_async(dispatch_get_main_queue(),^{
-   SceneView *v=weakSelf;if(!v)return;v->_warmBusy=NO;
-   if(woh_ios::warmCanPublish(epoch,v->_warmEpoch,[v->_warmNames containsObject:name])){
-    [v->_warmAttempted addObject:name];v->_warmAttemptCount=v->_warmAttempted.count;
-    if(prepared.texture&&!v->_sceneImages[name]&&![v->_cache objectForKey:name]){
-     [v->_warmCache setObject:prepared forKey:name cost:pixels->rgba.size()];
-     ++v->_warmLoads;v->_warmBytes+=pixels->rgba.size();++v->_warmTotalLoads;v->_warmTotalBytes+=pixels->rgba.size();
-    } else if(!prepared.texture){++v->_warmFailures;if(oversize)++v->_warmOversizeSkips;}
+   SceneView *v=weakSelf;if(!v)return;v->_warmBusy=NO;v->_warmBusyName=nil;
+   BOOL requested=[v->_warmNames containsObject:name];
+   BOOL current=woh_ios::warmCanPublish(epoch,v->_warmEpoch,requested);
+   BOOL late=prepared.texture&&woh_ios::warmCanKeepLate(epoch,v->_warmEpoch,[S(v->_state,@"scene") isEqual:@"play"],!v->_warmNames.count,cost,os_proc_available_memory());
+   if(epoch==v->_warmEpoch&&budgetRejected)++v->_warmBudgetRejected;
+   if(current||late){
+    if(current){[v->_warmAttempted addObject:name];v->_warmAttemptCount=v->_warmAttempted.count;}
+    if(prepared.texture){
+     if(v->_sceneImages[name]||[v->_cache objectForKey:name]||[v->_warmCache objectForKey:name])++v->_warmDuplicate;
+     else {
+      [v->_warmCache setObject:prepared forKey:name cost:cost];
+      ++v->_warmLoads;v->_warmBytes+=cost;++v->_warmTotalLoads;v->_warmTotalBytes+=cost;
+      if(late&&!current)++v->_warmLateKept;
+     }
+    } else {++v->_warmFailures;if(oversize)++v->_warmOversizeSkips;}
     v->_warmLastResult=result;
    }else{++v->_warmDiscarded;}
    [v pumpWarm];

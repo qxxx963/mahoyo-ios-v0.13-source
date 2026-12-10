@@ -23,9 +23,9 @@ static NSError *AudioFailure(NSString *why){return [NSError errorWithDomain:@"Ma
  _engine=engine;_node=[AVAudioPlayerNode new];[_engine attachNode:_node];[_engine connect:_node to:_engine.mainMixerNode format:_format];return self;
 }
 - (float)volume{return _node.volume;}
-- (void)setVolume:(float)v{_node.volume=v;}
+- (void)setVolume:(float)v{if(_node&&_node.volume!=v)_node.volume=v;}
 - (float)pan{return _node.pan;}
-- (void)setPan:(float)v{_node.pan=v;}
+- (void)setPan:(float)v{if(_node&&_node.pan!=v)_node.pan=v;}
 - (BOOL)isPlaying{return !_stopped&&!_paused&&_node.isPlaying&&_engine.isRunning;}
 - (void)finished:(BOOL)success reason:(NSString *)why {if(_stopped)return;void (^callback)(BOOL,NSString *)=self.onFinished;[self stop];if(callback)callback(success,why);}
 - (BOOL)refill:(NSError **)error {

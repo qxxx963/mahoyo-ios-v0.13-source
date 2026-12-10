@@ -37,7 +37,40 @@ static std::vector<uint8_t> lookaheadChs(bool clone,bool branch) {
     code[namePatch.first]=uint32_t(codeBytes+namePatch.second);
     return chs(code,suffix);
 }
+static std::vector<uint8_t> shadowLookaheadChs(bool opaque=false){
+    std::vector<uint32_t> code;std::string suffix;std::vector<std::pair<size_t,size_t>> patches;
+    auto push=[&](uint32_t v){code.push_back(0);code.push_back(v);};
+    auto str=[&](const std::string& v){code.push_back(1);patches.push_back({code.size(),suffix.size()});code.push_back(0);suffix+=v;suffix.push_back(0);};
+    push(7);code.push_back(0x300);
+    // A variable assignment and arithmetic expression in the future script.
+    push(2);push(3);code.push_back(0xe0);
+    if(opaque)code.push_back(0x222); // must invalidate speculative values
+    auto image=[&](bool clone,bool explicitName){
+        if(clone)push(0);
+        for(int i=0;i<7;++i)push(0);
+        push(0x80000000u); // default Y (or inherit on clone)
+        if(clone)push(0x80000000u);else{push(3);code.push_back(0xe1);push(1);code.push_back(0x20);}
+        str("CC");for(int i=0;i<6;++i)push(0);
+        if(explicitName)str("Scene_Test");else push(0); // native empty string inherits base
+        push(clone?1:0);code.push_back(clone?0x242:0x240);
+    };
+    image(false,true);image(true,false);
+    // Normal, default-default image must resolve to the un-suffixed base.
+    for(int i=0;i<7;++i)push(0);push(0x80000000u);push(0x80000000u);str("CC");for(int i=0;i<6;++i)push(0);str("default_image");push(2);code.push_back(0x240);
+    code.push_back(0xf4);for(auto p:patches)code[p.first]=uint32_t(code.size()*4+p.second);return chs(code,suffix);
+}
 static void runAll(){
+    {
+        TestHost h;h.modules["test.chs"]=shadowLookaheadChs();Machine m(h);m.start("test");check(m.run()==Flow::Yield,"shadow fixture yields");
+        const auto before=m.saveState();auto scan=m.upcomingImageScan();
+        check(scan.names==std::vector<std::string>({"scene_test_03_00.mzp","default_image.mzp"})&&scan.malformedImageCalls==0&&scan.imageOpcodes==3,"shadow variable, arithmetic, pointer opcode 1, defaults and empty clone inheritance");
+        check(m.saveState()==before&&h.calls==1,"shadow scan does not mutate VM or invoke host");
+    }
+    {
+        TestHost h;h.modules["test.chs"]=shadowLookaheadChs(true);Machine m(h);m.start("test");check(m.run()==Flow::Yield,"opaque fixture yields");
+        auto scan=m.upcomingImageScan();check(scan.names==std::vector<std::string>({"default_image.mzp"})&&scan.reasons.at("unknown-variant")==1&&scan.reasons.at("unresolved-inherited-name")==1&&!scan.lastRejected.empty(),"opaque operation invalidates variable and inherited image knowledge");
+    }
+
     {
         TestHost h;h.modules["test.chs"]=lookaheadChs(false,false);Machine m(h);m.start("test");
         check(m.run()==Flow::Yield,"lookahead reaches input yield");const auto pc=m.pc();const auto executed=m.instructionsExecuted();const auto stack=m.stack();
@@ -138,4 +171,4 @@ static void runAll(){
         Machine restored(h);restored.loadState(m.saveState());restored.resume();check(restored.run()==Flow::Halt&&restored.moduleName()=="next.chs","replacement chapter persists across save and load");
     }
 }
-int main(){try{runAll();std::cout<<"24 VM behavioral cases passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<"\n";return 1;}}
+int main(){try{runAll();std::cout<<"26 VM behavioral cases passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<"\n";return 1;}}

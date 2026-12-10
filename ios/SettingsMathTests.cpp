@@ -7,6 +7,15 @@ int main(){using namespace woh_ios;for(int m=0;m<=100;++m)for(int c=0;c<=100;++c
 for(uint64_t submitted=0;submitted<32;++submitted)for(uint64_t current=0;current<32;++current)for(bool requested:{false,true}){
  assert(warmCanPublish(submitted,current,requested)==(submitted==current&&requested));
 }
+// Late admission is intentionally narrower than normal requested publication.
+for(uint64_t submitted=0;submitted<8;++submitted)for(uint64_t current=0;current<8;++current)
+for(bool playing:{false,true})for(bool empty:{false,true})
+for(uint64_t bytes:{0ULL,1ULL,32ULL*1024*1024,32ULL*1024*1024+1})
+for(uint64_t headroom:{0ULL,512ULL*1024*1024-1,512ULL*1024*1024}){
+ assert(warmCanKeepLate(submitted,current,playing,empty,bytes,headroom)==
+        (submitted==current&&playing&&empty&&bytes>0&&bytes<=32ULL*1024*1024&&headroom>=512ULL*1024*1024));
+}
+assert(!warmCanStart(256ULL*1024*1024-1)&&warmCanStart(256ULL*1024*1024));
 static_assert(warmCacheMinMiB == 64);
 static_assert(warmCacheMaxMiB == 512);
 static_assert(warmCacheDefaultMiB == 256);

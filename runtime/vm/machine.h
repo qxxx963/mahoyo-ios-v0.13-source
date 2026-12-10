@@ -16,6 +16,8 @@ struct ImageLookaheadScan {
     uint32_t malformedImageCalls = 0;
     uint32_t controlFlowOpcodes = 0;
     std::string stopReason = "not-scanned";
+    std::map<std::string,uint32_t> reasons;
+    std::string lastRejected;
 };
 class Machine;
 class Host {

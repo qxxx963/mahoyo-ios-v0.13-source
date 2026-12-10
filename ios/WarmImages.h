@@ -14,6 +14,16 @@ inline constexpr bool warmCanPublish(uint64_t submittedGeneration,uint64_t curre
  return submittedGeneration==currentGeneration&&stillRequested;
 }
 
+// A small completed texture may survive the brief gap between candidate lists.
+// Never admit an obsolete result across root/budget/memory-warning epochs;
+// prefer current work and avoid retaining large speculative textures.
+inline constexpr bool warmCanKeepLate(uint64_t submitted,uint64_t current,bool playing,
+                                      bool noCandidates,uint64_t bytes,uint64_t headroom) {
+ return submitted==current&&playing&&noCandidates&&bytes>0&&bytes<=32ULL*1024*1024
+        &&headroom>=512ULL*1024*1024;
+}
+inline constexpr bool warmCanStart(uint64_t headroom){return headroom>=256ULL*1024*1024;}
+
 inline constexpr size_t warmCacheMinMiB=64;
 inline constexpr size_t warmCacheMaxMiB=512;
 inline constexpr size_t warmCacheDefaultMiB=256;

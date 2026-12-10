@@ -1,0 +1,11 @@
+# Build 415 — bounded warm decode and completion diagnostics
+
+Based on Build 414; the VM, shadow-stack image lookahead, visible synchronous loader and existing text/Metal rendering paths are unchanged.
+
+- `PackedAssets::imageForTexture` accepts an optional decoded RGBA byte limit. It computes the exact safe-sampled output size before reading the optional composition patch or decoding pixels; `TextureBudgetExceeded` reports the predicted bytes. The default zero limit preserves the visible path. Reading compressed primary data and parsing its metadata still occurs before the check; this is not a cap on all decoder scratch allocations.
+- The background worker uses that limit, validates actual output as before, and releases decoded RGBA immediately after the shared Metal texture upload, before dispatching the completion to the main queue.
+- All advisory warming pauses before submission below 256 MiB available process memory. Visible assets remain synchronous with no worker wait. A completed texture whose candidate list has become empty may still be cached only in the same cache epoch, in play, at no more than 32 MiB, and with at least 512 MiB available. It uses the existing NSCache cost budget (advisory, not a hard process memory cap). Root/budget/memory warning changes still invalidate old submissions.
+- `Warm outcomes`: late kept = successful obsolete-list textures retained; duplicate = completed texture was already cached/pinned when admitted; visible while busy = synchronous cache miss for the currently warming resource in the same cache epoch; budget precheck = sampled output exceeded the selected budget before pixel decode. These are event counts, not timings or a proof of increased hit rate.
+- No claim of real-device speedup: Build 414 has not yet supplied a new lookahead diagnostic, and Xcode/Metal and device tests are not available on this Linux host.
+
+Host tests (g++ C++17, assertions enabled): SettingsMath, ImageTexturePolicy, GPUTextAtlas, GlyphRaster, PersistentGlyphAtlas, FramePipeline, RenderReusePolicy, PackedAssets and AssetSampling all passed. PackedAssets fixtures test budget-before-decode/alias, exact boundary, one-byte overflow and equivalent valid output. AssetSampling passed 50 cases. Full Runtime suite not rerun.

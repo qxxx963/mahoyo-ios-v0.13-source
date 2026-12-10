@@ -346,7 +346,8 @@ struct Runtime final:mahoyo::vm::Host {
     // Derived advisory data, deliberately excluded from save state.
     std::string lookaheadIdentity,lookaheadLanguage,cachedLookahead="[]";
     uint32_t lookaheadPc=0;
-    uint64_t lookaheadEpoch=0;
+    uint64_t lookaheadEpoch=0,lookaheadInstructions=0;
+    std::string lookaheadRejects,lookaheadLastReject;
     uint32_t lookaheadScanned=0,lookaheadImageOpcodes=0,lookaheadMalformed=0;
     uint32_t lookaheadControlFlow=0,lookaheadRecognized=0,lookaheadInventoryMisses=0,lookaheadAccepted=0;
     std::string lookaheadStopReason="not-scanned";
@@ -2339,6 +2340,7 @@ struct Runtime final:mahoyo::vm::Host {
         if(historyPreview||!machine||mode!="play"||!safeLookaheadWait||skipping||automatic||!error.empty()){
             lookaheadScanned=lookaheadImageOpcodes=lookaheadMalformed=lookaheadControlFlow=0;
             lookaheadRecognized=lookaheadInventoryMisses=lookaheadAccepted=0;
+            lookaheadRejects.clear();lookaheadLastReject.clear();lookaheadIdentity.clear();
             lookaheadStopReason=historyPreview?"history-preview":!machine?"no-machine":mode!="play"?"not-play-scene":!safeLookaheadWait?"not-safe-wait":(skipping||automatic)?"auto-or-skip":"runtime-error";
             return "[]";
         }
@@ -2346,12 +2348,14 @@ struct Runtime final:mahoyo::vm::Host {
         // Repeated reveal ticks must not repeatedly scan bytecode or inventory.
         try{
             const auto& identity=machine->moduleIdentity();const auto pc=machine->modulePc();const auto& language=languageAssets.current();
-            if(lookaheadIdentity==identity&&lookaheadPc==pc&&lookaheadEpoch==runtimeEpoch&&lookaheadLanguage==language)return cachedLookahead;
+            if(lookaheadIdentity==identity&&lookaheadPc==pc&&lookaheadEpoch==runtimeEpoch&&lookaheadLanguage==language&&lookaheadInstructions==machine->instructionsExecuted())return cachedLookahead;
             const auto scan=machine->upcomingImageScan();
             lookaheadScanned=scan.instructionsScanned;lookaheadImageOpcodes=scan.imageOpcodes;
             lookaheadMalformed=scan.malformedImageCalls;lookaheadControlFlow=scan.controlFlowOpcodes;
             lookaheadRecognized=(uint32_t)scan.names.size();lookaheadInventoryMisses=0;lookaheadAccepted=0;
             lookaheadStopReason=scan.stopReason;
+            lookaheadRejects.clear();for(const auto& reason:scan.reasons){if(!lookaheadRejects.empty())lookaheadRejects+=" / ";lookaheadRejects+=reason.first+": "+std::to_string(reason.second);}
+            lookaheadLastReject=scan.lastRejected;
             std::ostringstream out;out<<'[';bool first=true;
             for(const auto& name:scan.names){
                 // The prepared dimensions inventory is the allow-list. No
@@ -2359,12 +2363,12 @@ struct Runtime final:mahoyo::vm::Host {
                 if(!imageSizes.count(name)){++lookaheadInventoryMisses;continue;}
                 if(!first)out<<',';first=false;out<<quote(name);++lookaheadAccepted;
             }
-            out<<']';cachedLookahead=out.str();lookaheadIdentity=identity;lookaheadPc=pc;lookaheadEpoch=runtimeEpoch;lookaheadLanguage=language;
+            out<<']';cachedLookahead=out.str();lookaheadIdentity=identity;lookaheadPc=pc;lookaheadEpoch=runtimeEpoch;lookaheadLanguage=language;lookaheadInstructions=machine->instructionsExecuted();
             return cachedLookahead;
         }catch(...){
             lookaheadScanned=lookaheadImageOpcodes=lookaheadMalformed=lookaheadControlFlow=0;
             lookaheadRecognized=lookaheadInventoryMisses=lookaheadAccepted=0;
-            lookaheadStopReason="scan-exception";
+            lookaheadRejects.clear();lookaheadLastReject.clear();lookaheadIdentity.clear();lookaheadStopReason="scan-exception";
             return "[]";
         } // advisory only; never fail the game snapshot
     }
@@ -2407,7 +2411,7 @@ struct Runtime final:mahoyo::vm::Host {
 #ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
         s<<",\"canNextScene\":"<<(canNextScene()?"true":"false")<<",\"nextSceneActive\":"<<(nextSceneActive?"true":"false")<<",\"nextSceneRevision\":"<<quote(nextSceneRevision())<<",\"canPreviousScene\":"<<(canPreviousScene()?"true":"false")<<",\"sceneCheckpointCount\":"<<sceneHistory.size()<<",\"sceneCheckpointBytes\":"<<sceneHistory.bytes()<<",\"sceneCheckpointRevision\":"<<quote(std::to_string(sceneHistoryRevision));
 #endif
-        s<<",\"choice\":"<<choiceJson()<<",\"screenWave\":"<<currentScreenWave<<",\"gallery\":"<<galleryJson()<<",\"musicRoom\":"<<musicJson()<<",\"archive\":"<<archiveJson()<<",\"modal\":"<<intermissionJson()<<",\"sharedGeneration\":"<<sharedState.generation<<",\"preloads\":"<<preloadJson()<<",\"imageLookaheadStats\":{\"scanned\":"<<lookaheadScanned<<",\"imageOpcodes\":"<<lookaheadImageOpcodes<<",\"malformed\":"<<lookaheadMalformed<<",\"controlFlow\":"<<lookaheadControlFlow<<",\"recognized\":"<<lookaheadRecognized<<",\"inventoryMisses\":"<<lookaheadInventoryMisses<<",\"accepted\":"<<lookaheadAccepted<<",\"stop\":"<<quote(lookaheadStopReason)<<"},\"seenImageCount\":"<<seenImages.size()<<",\"trophyCount\":"<<trophies.size()<<",\"platinumUnlocked\":"<<(trophies.size()==26?"true":"false")<<",\"edition\":"<<quote(languageAssets.edition())<<",\"language\":"<<quote(languageAssets.current())<<",\"textLine\":"<<textLine<<",\"module\":"<<quote(machine?machine->moduleName():"")<<",\"instructions\":"<<(machine?machine->instructionsExecuted():0)<<",\"sourceLine\":"<<(machine?machine->sourceLine():0)<<",\"modulePc\":"<<(machine?machine->modulePc():0)<<",\"historyCaptureId\":"<<quote(!historyCaptureIds.empty()?std::to_string(historyCaptureIds.back()):"0")<<",\"canReadSkip\":"<<(knownReadPoint()?"true":"false")<<",\"canReplayVoice\":"<<(!historyMeta.rows.empty()&&!historyMeta.rows.back().voices.empty()?"true":"false");
+        s<<",\"choice\":"<<choiceJson()<<",\"screenWave\":"<<currentScreenWave<<",\"gallery\":"<<galleryJson()<<",\"musicRoom\":"<<musicJson()<<",\"archive\":"<<archiveJson()<<",\"modal\":"<<intermissionJson()<<",\"sharedGeneration\":"<<sharedState.generation<<",\"preloads\":"<<preloadJson()<<",\"imageLookaheadStats\":{\"scanned\":"<<lookaheadScanned<<",\"imageOpcodes\":"<<lookaheadImageOpcodes<<",\"malformed\":"<<lookaheadMalformed<<",\"controlFlow\":"<<lookaheadControlFlow<<",\"recognized\":"<<lookaheadRecognized<<",\"inventoryMisses\":"<<lookaheadInventoryMisses<<",\"accepted\":"<<lookaheadAccepted<<",\"stop\":"<<quote(lookaheadStopReason)<<",\"rejectReasons\":"<<quote(lookaheadRejects)<<",\"lastRejected\":"<<quote(lookaheadLastReject)<<"},\"seenImageCount\":"<<seenImages.size()<<",\"trophyCount\":"<<trophies.size()<<",\"platinumUnlocked\":"<<(trophies.size()==26?"true":"false")<<",\"edition\":"<<quote(languageAssets.edition())<<",\"language\":"<<quote(languageAssets.current())<<",\"textLine\":"<<textLine<<",\"module\":"<<quote(machine?machine->moduleName():"")<<",\"instructions\":"<<(machine?machine->instructionsExecuted():0)<<",\"sourceLine\":"<<(machine?machine->sourceLine():0)<<",\"modulePc\":"<<(machine?machine->modulePc():0)<<",\"historyCaptureId\":"<<quote(!historyCaptureIds.empty()?std::to_string(historyCaptureIds.back()):"0")<<",\"canReadSkip\":"<<(knownReadPoint()?"true":"false")<<",\"canReplayVoice\":"<<(!historyMeta.rows.empty()&&!historyMeta.rows.back().voices.empty()?"true":"false");
         s<<",\"imageLookahead\":"<<currentImageLookahead;
         s<<",\"readProgress\":{\"modules\":"<<readProgress.executed.entries().size()<<",\"markedBytes\":"<<readProgress.executed.markedBytes()<<",\"confirmed\":"<<readProgress.confirmed.size()<<",\"persistenceBlocked\":"<<(readProgressBlocked?"true":"false")<<'}';
         if(machine&&machine->executionBitmapEnabled()){const auto& b=machine->executionBitmap();s<<",\"executionBitmapDiagnostic\":{\"modules\":"<<b.entries().size()<<",\"markedBytes\":"<<b.markedBytes()<<",\"allocatedBytes\":"<<b.allocatedBytes()<<",\"pending\":"<<(machine->executionBitmapPending()?"true":"false")<<",\"dropped\":"<<machine->executionBitmapDropped()<<'}';}

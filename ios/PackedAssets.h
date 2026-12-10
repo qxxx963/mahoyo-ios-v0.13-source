@@ -5,6 +5,10 @@
 #include <map>
 #include <string>
 namespace woh_ios {
+struct TextureBudgetExceeded : mahoyo::assets::Error {
+ uint64_t bytes;
+ explicit TextureBudgetExceeded(uint64_t value):mahoyo::assets::Error("Sampled image exceeds warm decode budget"),bytes(value){}
+};
 class PackedAssets {
  using Member=AssetRange;
  std::map<std::string,Member> members;
@@ -20,7 +24,8 @@ public:
  mahoyo::assets::Image imageForTexture(const std::string& primary,const std::string& alias="",
                                         uint32_t *sampleOut=nullptr,
                                         uint32_t *sourceWidthOut=nullptr,
-                                        uint32_t *sourceHeightOut=nullptr)const;
+                                        uint32_t *sourceHeightOut=nullptr,
+                                        size_t maxDecodedBytes=0)const;
  void extract(const std::string& name,const std::filesystem::path& target,size_t skip=0)const;
 };
 }

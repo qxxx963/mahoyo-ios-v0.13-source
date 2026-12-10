@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <sstream>
 
 namespace mahoyo::vm {
@@ -122,102 +123,74 @@ int32_t Machine::pop() { if(stack_.empty()) throw Error("VM evaluation stack und
 int32_t Machine::peek(size_t depth) const { if(depth>=stack_.size()) throw Error("VM peek underflow"); return stack_[stack_.size()-1-depth]; }
 uint32_t Machine::readOperand() { auto v=word(arena_,pc_); pc_+=4; if(pc_>modules_.at(currentModule_).end) throw Error("Operand outside current module"); if(captureOperands_)operandBytes_+=4; return v; }
 uint32_t Machine::modulePc() const { return modules_.empty()?0:pc_-modules_.at(currentModule_).code; }
-// Advisory lexical scan. It never executes instructions or changes the VM stack/PC.
-// Unlike the first version, it scans through bounded control-flow boundaries and
-// understands both 0x240 (18 arguments) and 0x242 (19 arguments). False positives
-// are acceptable here: candidates are advisory, bounded, and never affect execution.
+// Bounded, read-only lexical analysis using a private stack of known/unknown
+// values. Opaque operations invalidate snapshot-dependent knowledge. No Host
+// calls, VM execution, or mutation occur here.
 ImageLookaheadScan Machine::upcomingImageScan() const {
     ImageLookaheadScan result;
-    if(modules_.empty()||currentModule_>=modules_.size()) { result.stopReason="no-module"; return result; }
-    if(flow_!=Flow::Yield) { result.stopReason="not-yielded"; return result; }
+    if(modules_.empty()||currentModule_>=modules_.size()){result.stopReason="no-module";return result;}
+    if(flow_!=Flow::Yield){result.stopReason="not-yielded";return result;}
     const auto& m=modules_[currentModule_];
-    if(pc_<m.code||pc_>=m.end||m.end>arena_.size()) { result.stopReason="pc-out-of-range"; return result; }
-
-    struct Literal { uint32_t op=0,value=0; };
-    std::array<Literal,19> args{};
-    size_t count=0;
-    const auto imageName=[&](uint32_t offset)->std::string {
-        if(offset>=m.end-m.code) return {};
-        size_t pos=size_t(m.code)+offset;
-        std::string name;
-        while(pos<m.end&&name.size()<128) {
-            unsigned char c=arena_[pos++];
-            if(!c) return name;
-            if(c>='A'&&c<='Z') c+=('a'-'A');
-            if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.')) return {};
-            name.push_back(char(c));
-        }
-        return {};
+    if(pc_<m.code||pc_>=m.end||m.end>arena_.size()){result.stopReason="pc-out-of-range";return result;}
+    using V=std::optional<uint32_t>;
+    std::vector<V> st;st.reserve(128);for(auto v:stack_)st.emplace_back(uint32_t(v));
+    bool trusted=true,memTrusted=true;V top=localTop_;
+    std::map<std::pair<unsigned,uint32_t>,V> vars;
+    struct Image {std::string base;uint32_t x,y;};std::map<uint32_t,Image> images;
+    auto reset=[&]{st.clear();vars.clear();images.clear();trusted=memTrusted=false;top.reset();};
+    auto pop=[&]()->V{if(st.empty())return {};auto v=st.back();st.pop_back();return v;};
+    auto push=[&](V v){if(st.size()>=1024)reset();st.push_back(v);};
+    auto readVar=[&](unsigned kind,V idx)->V{if(!idx)return {};auto it=vars.find({kind,*idx});if(it!=vars.end())return it->second;if(!trusted)return {};try{return kind<2?uint32_t(variable(*idx,kind==1)):uint32_t(flag(*idx,kind==3));}catch(const Error&){return {};}};
+    auto writeVar=[&](unsigned kind,V idx,V v){if(!idx){vars.clear();trusted=false;return;}if(kind>=2&&v)v=uint32_t(*v!=0);vars[{kind,*idx}]=v;};
+    auto imageName=[&](uint32_t addr)->std::optional<std::string>{
+        if(!addr)return std::string{}; // popString(0) is the native empty string
+        if(!(addr>=m.code&&addr<m.end)&&!memTrusted)return {};
+        try{size_t off;const auto& mem=memory(addr,1,off);size_t end=mem.size();if((addr>>28)==0){if(addr<m.code||addr>=m.end)return {};end=m.end;}std::string name;
+            for(size_t pos=off;pos<end&&name.size()<128;++pos){unsigned char c=mem[pos];if(!c)return name;if(c>='A'&&c<='Z')c+='a'-'A';if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.'))return {};name.push_back(char(c));}
+        }catch(const Error&){}return {};
     };
-    const auto appendCandidate=[&](const Literal *a,size_t n,uint32_t op) {
-        const size_t shift=op==0x242?1u:0u;
-        const size_t nameIndex=16u+shift;
-        const size_t idIndex=17u+shift;
-        const size_t variantXIndex=8u+shift;
-        const size_t variantYIndex=7u+shift;
-        if(n!=(op==0x240?18u:19u)||a[nameIndex].op!=3||a[idIndex].op!=0||a[idIndex].value>=64||
-           a[variantXIndex].op!=0||a[variantYIndex].op!=0||
-           a[variantXIndex].value>9999||a[variantYIndex].value>9999) {
-            ++result.malformedImageCalls;
-            return;
-        }
-        std::string name=imageName(a[nameIndex].value);
-        if(name.empty()||name.front()=='.'||name.find("..")!=std::string::npos||name=="black"||name=="white") {
-            ++result.malformedImageCalls;
-            return;
-        }
-        const auto dot=name.rfind('.');
-        if(dot==std::string::npos) name+=".mzp";
-        else {
-            const auto ext=name.substr(dot);
-            if(ext!=".mzp"&&ext!=".cbg") { ++result.malformedImageCalls; return; }
-        }
-        const auto variantX=a[variantXIndex].value,variantY=a[variantYIndex].value;
-        if(variantX||variantY) {
-            const auto extension=name.rfind('.');
-            char suffix[32];std::snprintf(suffix,sizeof(suffix),"_%02u_%02u",unsigned(variantX),unsigned(variantY));
-            name.insert(extension,suffix);
-        }
-        if(std::find(result.names.begin(),result.names.end(),name)==result.names.end()&&result.names.size()<8)
-            result.names.push_back(std::move(name));
+    auto reject=[&](const char* why,uint32_t at,uint32_t op){++result.malformedImageCalls;++result.reasons[why];result.lastRejected=std::string(why)+" at PC "+std::to_string(at-m.code)+" op "+(op==0x242?"0x242":"0x240");};
+    auto imageCall=[&](uint32_t at,uint32_t op){
+        // Match the real host pop order. Geometry/alpha/anchor need not be known.
+        if(st.size()<(op==0x242?19u:18u)){st.clear();images.clear();reject("insufficient-shadow-arguments",at,op);return;}
+        auto id=pop(),ptr=pop();for(int i=0;i<7;++i)pop();auto x=pop(),y=pop();for(int i=0;i<7;++i)pop();auto source=op==0x242?pop():V(uint32_t(-1));
+        if(!id||*id>=64){images.clear();reject("unknown-or-invalid-id",at,op);return;}
+        std::optional<Image> inherited;if(source&&int32_t(*source)<0)inherited=Image{"",0,0};else if(source){auto it=images.find(*source);if(it!=images.end())inherited=it->second;}images.erase(*id);
+        if(!ptr){reject("unknown-name-pointer",at,op);return;}auto raw=imageName(*ptr);if(!raw){reject("invalid-name-pointer-or-string",at,op);return;}auto name=*raw;
+        if(name.empty()){if(!inherited||inherited->base.empty()){reject("unresolved-inherited-name",at,op);return;}name=inherited->base;}
+        if(name=="black"||name=="white"){++result.reasons["solid-color"];return;}
+        if(!x||!y){reject("unknown-variant",at,op);return;}
+        if(*x==0x80000000u||*y==0x80000000u){if(!inherited){reject("unresolved-inherited-variant",at,op);return;}if(*x==0x80000000u)x=inherited->x;if(*y==0x80000000u)y=inherited->y;}
+        if(*x>9999||*y>9999){reject("variant-out-of-range",at,op);return;}
+        if(name.front()=='.'||name.find("..")!=std::string::npos){reject("invalid-image-name",at,op);return;}
+        const auto dot=name.rfind('.');if(dot==std::string::npos)name+=".mzp";else if(name.substr(dot)!=".mzp"&&name.substr(dot)!=".cbg"){reject("unsupported-extension",at,op);return;}
+        images[*id]={name,*x,*y};if(*x||*y){char suffix[32];std::snprintf(suffix,sizeof(suffix),"_%02u_%02u",unsigned(*x),unsigned(*y));name.insert(name.rfind('.'),suffix);}
+        if(std::find(result.names.begin(),result.names.end(),name)==result.names.end()&&result.names.size()<8)result.names.push_back(std::move(name));
     };
-
     uint32_t at=pc_;
-    for(unsigned instruction=0;instruction<768&&m.end-at>=4&&at-pc_<16384&&result.names.size()<8;++instruction) {
-        const auto op=word(arena_,at);
-        unsigned words=1;
-        if(op<=3||op==8||op==9||op==10||op==0x19) words=2;
-        else if(op==0x7b) words=4;
-        else if(op==0x7f) words=3;
-        if(op>0xffff||m.end-at<words*4) { result.stopReason="invalid-instruction-span"; break; }
-        ++result.instructionsScanned;
-        if(op==0x240||op==0x242) {
-            ++result.imageOpcodes;
-            appendCandidate(args.data(),count,op);
-            count=0;
-        } else if(op==0||op==1||op==3) {
-            if(count==args.size()) {
-                std::move(args.begin()+1,args.end(),args.begin());
-                --count;
-            }
-            args[count++]={op,word(arena_,at+4)};
-        } else {
-            // These opcodes change control flow or consume the expression stack.
-            // Continue a linear, bounded scan rather than following the target;
-            // this discovers image calls in adjacent branches/functions without
-            // ever running them. A terminal module halt is the only hard stop.
-            if(op==0x18||op==0x19||op==0x1a||op==0x1b||op==0x1c||op==0xf0||op==0xf3)
-                ++result.controlFlowOpcodes;
-            count=0;
-            if(op==0xf4) { result.stopReason="module-halt"; break; }
-        }
+    for(unsigned i=0;i<768&&m.end-at>=4&&at-pc_<16384&&result.names.size()<8;++i){
+        auto op=word(arena_,at);unsigned words=1;if(op<=3||op==8||op==9||op==10||op==0x19)words=2;else if(op==0x7b)words=4;else if(op==0x7f)words=3;
+        if(op>0xffff||m.end-at<words*4){result.stopReason="invalid-instruction-span";break;}++result.instructionsScanned;auto arg=[&]{return word(arena_,at+4);};
+        if(op==0x240||op==0x242){++result.imageOpcodes;imageCall(at,op);}
+        else if(op==0)push(arg());
+        else if(op==1||op==3){auto v=arg();push(v<m.end-m.code?V(m.code+v):V{});}
+        else if(op==2){auto n=arg();push(top&&n<=*top?V(0x10000000u|(*top-n)):V{});}
+        else if(op==8){auto addr=pop();V v;if(addr&&arg()<=2&&memTrusted){try{v=readMemory(*addr,arg());}catch(const Error&){}}push(v);}
+        else if(op==9||op==10){pop();pop();memTrusted=false;}
+        else if(op==0x10)push(top);
+        else if(op==0x11){auto v=pop();top=v&&*v<=locals_.size()?v:V{};}
+        else if(op>=0x20&&op<=0x2b){auto b=pop();if(op==0x28)push(b?V(~*b):V{});else{auto a=pop();V v;if(a&&b){uint32_t x=*a,y=*b;switch(op){case 0x20:v=x+y;break;case 0x21:v=x-y;break;case 0x22:v=x*y;break;case 0x23:case 0x24:if(y&&!(x==0x80000000u&&y==0xffffffffu))v=uint32_t(op==0x23?int32_t(x)/int32_t(y):int32_t(x)%int32_t(y));break;case 0x25:v=x&y;break;case 0x26:v=x|y;break;case 0x27:v=x^y;break;case 0x29:v=x<<(y&31);break;case 0x2a:v=x>>(y&31);break;case 0x2b:v=uint32_t(int32_t(x)>>(y&31));break;}}push(v);}}
+        else if((op>=0x30&&op<=0x35)||op==0x38||op==0x39||op==0x3a){auto b=pop();if(op==0x3a)push(b?V(!*b):V{});else{auto a=pop();V v;if(a&&b){int32_t x=int32_t(*a),y=int32_t(*b);switch(op){case 0x30:v=x==y;break;case 0x31:v=x!=y;break;case 0x32:v=x<=y;break;case 0x33:v=x>=y;break;case 0x34:v=x<y;break;case 0x35:v=x>y;break;case 0x38:v=x&&y;break;case 0x39:v=x||y;break;}}push(v);}}
+        else if(op==0x3f){auto n=pop();if(n&&*n<=st.size())std::reverse(st.end()-*n,st.end());else reset();}
+        else if(op>=0xe0&&op<=0xe7){unsigned kind=(op-0xe0)/2;auto idx=pop();if(op&1)push(readVar(kind,idx));else writeVar(kind,idx,pop());}
+        else if(op==0xea||op==0xeb){auto kind=pop(),idx=pop();if(kind&&idx&&*kind==2){kind=(*idx>=600&&*idx<=700)?1u:0u;if(*kind)*idx-=600;}if(kind&&*kind<=1){if(op==0xea)push(readVar(*kind,idx));else{auto a=pop(),b=readVar(*kind,idx);writeVar(*kind,idx,a&&b?V(*a+*b):V{});}}else if(op==0xea)push({});else{pop();vars.clear();trusted=false;}}
+        else if(op==0xe8){auto n=pop();push(n&&*n<16?V(0x20000000u|(*n<<8)):V{});}
+        else if(op==0x7b||op==0x7f){}
+        else if(op==0xf4){result.stopReason="module-halt";break;}
+        else{if(op==0x18||op==0x19||op==0x1a||op==0x1b||op==0x1c||op==0xf0||op==0xf3)++result.controlFlowOpcodes;reset();}
         at+=words*4;
     }
-    if(result.stopReason=="not-scanned") {
-        if(result.names.size()>=8) result.stopReason="candidate-limit";
-        else if(result.instructionsScanned>=768||at-pc_>=16384) result.stopReason="scan-budget";
-        else result.stopReason="module-end";
-    }
+    if(result.stopReason=="not-scanned"){if(result.names.size()>=8)result.stopReason="candidate-limit";else if(result.instructionsScanned>=768||at-pc_>=16384)result.stopReason="scan-budget";else result.stopReason="module-end";}
     return result;
 }
 std::vector<std::string> Machine::upcomingImageNames() const {

@@ -31,9 +31,12 @@ int main() {
         auto outH = imageTextureCeilDiv(height, sample);
         check(outW <= imageTextureMaxDimension && outH <= imageTextureMaxDimension,
               "sampled dimensions respect the Metal side limit");
+        check(imageTextureDecodedBytes(width,height)==outW*outH*4,"preflight matches sampled RGBA size");
         check(outW * outH <= imageTextureMaxPixels,
               "sampled dimensions respect the pixel budget");
     }
+    check(imageTextureDecodedBytes(0,100)==0,"invalid dimensions have no cost");
+    check(imageTextureDecodedBytes(8193,4096)==4097ULL*2048*4,"odd sampled width rounds up");
     check(imageTextureFits(8192, 4096), "exact pixel-budget boundary fits");
     check(!imageTextureFits(8193, 4096), "side overflow is rejected");
     check(!imageTextureFits(6632, 5102), "the reported image exceeds the upload budget");
