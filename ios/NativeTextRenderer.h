@@ -17,6 +17,12 @@ namespace woh_ios { class PackedAssets; }
 @property(nonatomic) NSInteger characters;
 @property(nonatomic) CGFloat font,leftEdge,rightEdge,rubyTop;
 @end
+// A persistent atlas slot is immutable after upload. A nil pixel argument
+// performs a lookup only; a non-nil argument installs a new tile.
+@interface WOHTextAtlasSlot : NSObject
+@property(nonatomic) CGRect source, ink;
+@end
+typedef WOHTextAtlasSlot * (^WOHTextAtlasStore)(NSArray *key, NSData *pixels, CGRect ink, NSUInteger width, NSUInteger height);
 @interface WOHNativeTextRenderer : NSObject
 #ifdef __cplusplus
 - (void)setBitmapAssets:(const std::shared_ptr<woh_ios::PackedAssets>&)assets translatedOrUnknown:(BOOL)translated;
@@ -24,6 +30,7 @@ namespace woh_ios { class PackedAssets; }
 - (void)clear;
 - (NSString *)rasterCacheDiagnostic;
 - (WOHTextAtlasPage *)buildGPUAtlas:(NSDictionary *)item language:(NSString *)language textEdge:(BOOL)textEdge;
+- (WOHTextAtlasPage *)buildPersistentGPUAtlas:(NSDictionary *)item language:(NSString *)language textEdge:(BOOL)textEdge store:(WOHTextAtlasStore)store;
 - (void)draw:(NSArray *)items language:(NSString *)language context:(CGContextRef)context textEdge:(BOOL)textEdge separateCursor:(BOOL)separateCursor cursorRect:(CGRect *)cursorRect cursorAlpha:(CGFloat *)cursorAlpha;
 @end
 // History uses the same parser; annotations are displayed in parentheses in TextKit.

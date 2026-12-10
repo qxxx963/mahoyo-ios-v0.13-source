@@ -2,6 +2,7 @@
 #include <cstring>
 #include <iostream>
 #include <map>
+#include <utility>
 using namespace mahoyo::vm;
 static void check(bool condition,const char* what){if(!condition)throw std::runtime_error(what);}
 static void append(std::vector<uint8_t>& v,uint32_t n){for(unsigned k=0;k<4;++k)v.push_back(uint8_t(n>>(k*8)));}
@@ -14,7 +15,48 @@ struct TestHost:Host{
     std::vector<uint8_t> loadModule(const std::string& n)override{auto it=modules.find(n);if(it==modules.end())throw Error("No synthetic module");return it->second;}
     Flow invoke(uint32_t op,Machine& m)override{if(op!=0x300)throw Error("Unknown synthetic host opcode");++calls;m.setVariable(0,m.pop());return Flow::Yield;}
 };
+
+static std::vector<uint8_t> lookaheadChs(bool clone,bool branch) {
+    std::vector<uint32_t> code;
+    std::string suffix;
+    auto push=[&](int32_t value){code.push_back(0);code.push_back(uint32_t(value));};
+    auto string=[&](const std::string& value){code.push_back(3);const auto patch=code.size();code.push_back(0);const auto suffixOffset=suffix.size();suffix+=value;suffix.push_back('\0');return std::pair<size_t,size_t>{patch,suffixOffset};};
+    // Yield at a manual input boundary; the scanner begins immediately after it.
+    push(7);code.push_back(0x300);
+    if(branch){push(0);code.push_back(0x18);} // deliberately not executed by the scan.
+    if(clone)push(0); // 0x242 source layer id.
+    for(int i=0;i<9;++i)push(0);
+    const auto anchorPatch=string("CC");
+    for(int value:{INT32_MIN,INT32_MIN,INT32_MIN,1000,INT32_MIN,INT32_MIN})push(value);
+    const auto namePatch=string("scene_future");
+    push(0);
+    code.push_back(clone?0x242:0x240);
+    code.push_back(0xf4);
+    const auto codeBytes=code.size()*4;
+    code[anchorPatch.first]=uint32_t(codeBytes+anchorPatch.second);
+    code[namePatch.first]=uint32_t(codeBytes+namePatch.second);
+    return chs(code,suffix);
+}
 static void runAll(){
+    {
+        TestHost h;h.modules["test.chs"]=lookaheadChs(false,false);Machine m(h);m.start("test");
+        check(m.run()==Flow::Yield,"lookahead reaches input yield");const auto pc=m.pc();const auto executed=m.instructionsExecuted();const auto stack=m.stack();
+        auto scan=m.upcomingImageScan();check(scan.names.size()==1&&scan.names[0]=="scene_future.mzp","0x240 image call recognized");
+        check(scan.imageOpcodes==1&&scan.instructionsScanned>0&&scan.stopReason=="module-halt","0x240 scan diagnostics");
+        check(m.pc()==pc&&m.instructionsExecuted()==executed&&m.stack()==stack,"image lookahead is read-only");
+    }
+    {
+        TestHost h;h.modules["test.chs"]=lookaheadChs(true,false);Machine m(h);m.start("test");check(m.run()==Flow::Yield,"clone lookahead reaches input yield");
+        auto scan=m.upcomingImageScan();check(scan.names.size()==1&&scan.names[0]=="scene_future.mzp"&&scan.imageOpcodes==1,"0x242 19-argument clone recognized");
+    }
+    {
+        TestHost h;h.modules["test.chs"]=lookaheadChs(false,true);Machine m(h);m.start("test");check(m.run()==Flow::Yield,"branch lookahead reaches input yield");
+        auto scan=m.upcomingImageScan();check(scan.names.size()==1&&scan.names[0]=="scene_future.mzp"&&scan.controlFlowOpcodes==1,"lookahead continues across unconditional jump");
+    }
+    {
+        TestHost h;h.modules["test.chs"]=chs({0,7,0x300,0xf4,0,0,0x240});Machine m(h);m.start("test");check(m.run()==Flow::Yield,"terminal lookahead yield");
+        auto scan=m.upcomingImageScan();check(scan.names.empty()&&scan.stopReason=="module-halt","lookahead stops at terminal module halt");
+    }
     {
         TestHost h;h.modules["test.chs"]=chs({0,123,0x300,0,124,0x300,0xf4});Machine m(h);m.enableExecutionBitmap(true);m.start("test");
         check(m.run()==Flow::Yield,"bitmap yield");check(m.executionBitmap().contains("TEST.CHS",7)&&!m.executionBitmap().contains("test.chs",8),"pending not marked");
@@ -96,4 +138,4 @@ static void runAll(){
         Machine restored(h);restored.loadState(m.saveState());restored.resume();check(restored.run()==Flow::Halt&&restored.moduleName()=="next.chs","replacement chapter persists across save and load");
     }
 }
-int main(){try{runAll();std::cout<<"20 VM behavioral cases passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<"\n";return 1;}}
+int main(){try{runAll();std::cout<<"24 VM behavioral cases passed\n";return 0;}catch(const std::exception& e){std::cerr<<"FAIL: "<<e.what()<<"\n";return 1;}}

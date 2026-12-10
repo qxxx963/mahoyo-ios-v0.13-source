@@ -352,6 +352,7 @@ static void imageLookaheadReadOnly(){
     f.handle=woh_create(f.game.string().c_str());check(f.handle!=0,"reopen lookahead fixture");f.command("textSpeed","0");auto state=f.command("action","start");
     const std::string expected="\"imageLookahead\":[\"next.mzp\",\"variant_01_02.mzp\"]";
     check(waiting(state,"input")&&state.find(expected)!=std::string::npos,"bounded direct image hints include known variants, deduplicate and ignore missing entries");
+    check(state.find("\"imageLookaheadStats\":{\"scanned\":")!=std::string::npos&&state.find("\"imageOpcodes\":4,\"malformed\":0,\"controlFlow\":0,\"recognized\":3,\"inventoryMisses\":1,\"accepted\":2")!=std::string::npos,"lookahead diagnostics distinguish recognized, missing and accepted assets");
     check(visibleLayers(state).find("next.mzp")==std::string::npos&&number(state,"seenImageCount")==0,"lookahead does not execute image commands");
     const auto pc=number(state,"modulePc"),instructions=number(state,"instructions");
     for(int i=0;i<5;++i){std::string again=woh_snapshot(f.handle);check(again.find(expected)!=std::string::npos&&number(again,"modulePc")==pc&&number(again,"instructions")==instructions,"repeated snapshot keeps VM position");}

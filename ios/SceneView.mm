@@ -133,6 +133,12 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  NSCache<NSArray *,WOHMetalImage *> *_textCache;
  NSCache<NSArray *,WOHMetalTextPage *> *_gpuTextPages;
  NSArray *_gpuTextRejectedKey;
+ // Append-only texture generation; never write while a render is in flight.
+ id<MTLTexture> _persistentGlyphTexture;
+ NSMutableDictionary<NSArray *,WOHTextAtlasSlot *> *_persistentGlyphSlots;
+ woh_ios::gpu_text::Packer _persistentGlyphPack;
+ NSUInteger _persistentGlyphHits,_persistentGlyphUploads,_persistentGlyphBytes,_persistentGlyphPages,_persistentGlyphRotations,_persistentGlyphFallbacks;
+ BOOL _persistentGlyphFault;
  NSCache<NSArray *,id<MTLTexture>> *_gpuTextGroups;
  NSUInteger _gpuTextGroupEpoch,_gpuTextGroupBuilds,_gpuTextGroupHits,_gpuTextGroupedFrames;
  NSUInteger _gpuTextBuilds,_gpuTextHits,_gpuTextFrames,_gpuTextFallbacks;
@@ -194,7 +200,10 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  }return self;
 }
 - (void)dealloc {[[NSNotificationCenter defaultCenter] removeObserver:self];}
-- (void)memoryWarning:(NSNotification *)note {_pipelineSpare=nil;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;++_renderRevision;_renderedSnapshot=nil;[_localizedNames removeAllObjects];[_frontendCache removeAllObjects];[_titleArtCache removeAllObjects];++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];_warmCandidateCount=_warmAttemptCount=0;_warmTotalLoads=_warmTotalBytes=_warmFailures=_warmOversizeSkips=0;_warmListChanges=_warmDiscarded=0;_warmLastResult=@"memory warning: prefetch caches cleared";[_warmCache removeAllObjects];[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_captureKey=nil;[self setNeedsDisplay];}
+- (void)resetPersistentGlyphAtlas {
+ _persistentGlyphTexture=nil;_persistentGlyphSlots=nil;_persistentGlyphPack=woh_ios::gpu_text::Packer{};
+}
+- (void)memoryWarning:(NSNotification *)note {[self resetPersistentGlyphAtlas];_pipelineSpare=nil;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;++_renderRevision;_renderedSnapshot=nil;[_localizedNames removeAllObjects];[_frontendCache removeAllObjects];[_titleArtCache removeAllObjects];++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];_warmCandidateCount=_warmAttemptCount=0;_warmTotalLoads=_warmTotalBytes=_warmFailures=_warmOversizeSkips=0;_warmListChanges=_warmDiscarded=0;_warmLastResult=@"memory warning: prefetch caches cleared";[_warmCache removeAllObjects];[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_captureKey=nil;[self setNeedsDisplay];}
 - (id<MTLTexture>)textureWidth:(NSUInteger)w height:(NSUInteger)h bytes:(const void *)bytes {
  if(!woh_ios::imageTextureFits((uint32_t)w,(uint32_t)h)||!bytes)return nil;
  MTLTextureDescriptor *d=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:w height:h mipmapped:NO];d.storageMode=MTLStorageModeShared;d.usage=MTLTextureUsageShaderRead;
@@ -246,7 +255,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  if(!_queue||!_current||!_old||!_destination||!_white||!_effect){if(error)*error=[NSError errorWithDomain:@"MahoyoMetal" code:3 userInfo:@{NSLocalizedDescriptionKey:@"Cannot allocate Metal frame textures"}];return NO;}return YES;
 }
 - (BOOL)openRoot:(NSURL *)root error:(NSError **)error {
- [self clearPCMenuForOwner:nil];_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;_textBuilds=_textHits=_backgroundHits=_backgroundEligible=_backgroundMisses=0;_gpuTextBuilds=_gpuTextHits=_gpuTextFrames=_gpuTextFallbacks=0;_gpuTextGroupBuilds=_gpuTextGroupHits=_gpuTextGroupedFrames=0;_gpuTextBuildMs=_gpuTextEncodeMs=_gpuTextPeakMs=0;_gpuTextLast=nil;[_gpuTextReasons removeAllObjects];[_backgroundReasons removeAllObjects];_textDrawMs=_textUploadMs=_textPeakMs=_framePeakMs=0;[_localizedNames removeAllObjects];[_titleArtCache removeAllObjects];++_generation;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];[_warmCache removeAllObjects];_state=nil;_titleHoverActive=NO;_captureKey=nil;[_noiseFrames removeAllObjects];_oldNoiseFrames=nil;_noiseTransitionKey=nil;_root=root;_packed.reset();[_textRenderer setBitmapAssets:_packed translatedOrUnknown:YES];_recipes=@{};[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;_lastImageLoad=nil;_peakImageLoad=nil;_peakImageLoadMs=0;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_cursorClock.reset();_modeClock.reset();_modeArtTried=NO;_modeAtlas=nil;_modeRing=nil;
+ [self clearPCMenuForOwner:nil];[self resetPersistentGlyphAtlas];_persistentGlyphHits=_persistentGlyphUploads=_persistentGlyphBytes=_persistentGlyphPages=_persistentGlyphRotations=_persistentGlyphFallbacks=0;_persistentGlyphFault=NO;_textPixels=nil;_staticBackgroundKey=nil;_staticBackground=nil;_textBuilds=_textHits=_backgroundHits=_backgroundEligible=_backgroundMisses=0;_gpuTextBuilds=_gpuTextHits=_gpuTextFrames=_gpuTextFallbacks=0;_gpuTextGroupBuilds=_gpuTextGroupHits=_gpuTextGroupedFrames=0;_gpuTextBuildMs=_gpuTextEncodeMs=_gpuTextPeakMs=0;_gpuTextLast=nil;[_gpuTextReasons removeAllObjects];[_backgroundReasons removeAllObjects];_textDrawMs=_textUploadMs=_textPeakMs=_framePeakMs=0;[_localizedNames removeAllObjects];[_titleArtCache removeAllObjects];++_generation;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];[_warmCache removeAllObjects];_state=nil;_titleHoverActive=NO;_captureKey=nil;[_noiseFrames removeAllObjects];_oldNoiseFrames=nil;_noiseTransitionKey=nil;_root=root;_packed.reset();[_textRenderer setBitmapAssets:_packed translatedOrUnknown:YES];_recipes=@{};[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;_lastImageLoad=nil;_peakImageLoad=nil;_peakImageLoadMs=0;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_cursorClock.reset();_modeClock.reset();_modeArtTried=NO;_modeAtlas=nil;_modeRing=nil;
  if(![self setupMetal:error])return NO;
  @try {try {
   NSURL *archives=[root URLByAppendingPathComponent:@"archives" isDirectory:YES];if([NSFileManager.defaultManager fileExistsAtPath:archives.path])_packed=std::make_shared<woh_ios::PackedAssets>(archives.fileSystemRepresentation);
@@ -398,7 +407,8 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 }
 - (NSString *)imageLoadDiagnostic {
  uint64_t bytes=0;for(WOHMetalImage *image in _sceneImages.allValues)bytes+=uint64_t(image.texture.width)*image.texture.height*4;
- return [NSString stringWithFormat:@"Visible: synchronous / pinned %lu (%.1f MiB)\nMemory headroom: %.1f MiB / warm budget %lu MiB / single image %lu MiB (effective budget %lu MiB)\nWarm: candidates %lu / attempted %lu / busy %@ / total %lu (%.1f MiB) / failed %lu / oversize %lu\nWarm list changes %lu / discarded %lu\nWarm names: %@\nLookahead candidates: %@\nWarm last: %@\nLast image: %@\nPeak image: %@",(unsigned long)_sceneImages.count,bytes/1048576.,os_proc_available_memory()/1048576.,(unsigned long)_warmCacheBudgetMiB,(unsigned long)_warmImageLimitMiB,(unsigned long)(woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB)/1048576),(unsigned long)_warmCandidateCount,(unsigned long)_warmAttemptCount,_warmBusy?@"yes":@"no",(unsigned long)_warmTotalLoads,_warmTotalBytes/1048576.,(unsigned long)_warmFailures,(unsigned long)_warmOversizeSkips,(unsigned long)_warmListChanges,(unsigned long)_warmDiscarded,[_warmNames componentsJoinedByString:@", "]?:@"—",[_lookaheadNames componentsJoinedByString:@", "]?:@"—",_warmLastResult?:@"—",_lastImageLoad?:@"—",_peakImageLoad?:@"—"];
+ NSDictionary *scan=D(_state[@"imageLookaheadStats"]);NSString *scanText=[NSString stringWithFormat:@"scanned %@ / image ops %@ / malformed %@ / control flow %@ / recognized %@ / inventory miss %@ / accepted %@ / stop %@",scan[@"scanned"]?:@"—",scan[@"imageOpcodes"]?:@"—",scan[@"malformed"]?:@"—",scan[@"controlFlow"]?:@"—",scan[@"recognized"]?:@"—",scan[@"inventoryMisses"]?:@"—",scan[@"accepted"]?:@"—",scan[@"stop"]?:@"—"];
+ return [NSString stringWithFormat:@"Visible: synchronous / pinned %lu (%.1f MiB)\nMemory headroom: %.1f MiB / warm budget %lu MiB / single image %lu MiB (effective budget %lu MiB)\nWarm: candidates %lu / attempted %lu / busy %@ / total %lu (%.1f MiB) / failed %lu / oversize %lu\nWarm list changes %lu / discarded %lu\nWarm names: %@\nLookahead candidates: %@\nLookahead scan: %@\nWarm last: %@\nLast image: %@\nPeak image: %@",(unsigned long)_sceneImages.count,bytes/1048576.,os_proc_available_memory()/1048576.,(unsigned long)_warmCacheBudgetMiB,(unsigned long)_warmImageLimitMiB,(unsigned long)(woh_ios::effectiveWarmImageBytes(_warmImageLimitMiB,_warmCacheBudgetMiB)/1048576),(unsigned long)_warmCandidateCount,(unsigned long)_warmAttemptCount,_warmBusy?@"yes":@"no",(unsigned long)_warmTotalLoads,_warmTotalBytes/1048576.,(unsigned long)_warmFailures,(unsigned long)_warmOversizeSkips,(unsigned long)_warmListChanges,(unsigned long)_warmDiscarded,[_warmNames componentsJoinedByString:@", "]?:@"—",[_lookaheadNames componentsJoinedByString:@", "]?:@"—",scanText,_warmLastResult?:@"—",_lastImageLoad?:@"—",_peakImageLoad?:@"—"];
 }
 
 - (id<MTLTexture>)palette:(int)mode {
@@ -461,7 +471,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  if(tex){tex.cursorRect=cursorRect;tex.cursorAlpha=cursorAlpha;tex.cursorPage=page;[_textCache setObject:tex forKey:key cost:W*H*4];}return tex;
 }
 - (void)setTextPreferences:(NSDictionary<NSString *,NSNumber *> *)values {NSDictionary *next=@{@"windowTransparency":values[@"windowTransparency"]?:@0,@"textEdge":values[@"textEdge"]?:@1};if([next isEqual:_textPreferences])return;_textPreferences=[next copy];[self refreshFont];}
-- (void)refreshFont {++_renderRevision;_renderedSnapshot=nil;[_textRenderer clear];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;_captureKey=nil;[self setNeedsDisplay];}
+- (void)refreshFont {[self resetPersistentGlyphAtlas];++_renderRevision;_renderedSnapshot=nil;[_textRenderer clear];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;_gpuTextRejectedKey=nil;_captureKey=nil;[self setNeedsDisplay];}
 // Exclude opacity fields so unrelated scene ticks do not restart animation.
 static NSArray *CursorIdentity(NSDictionary *state){
  if(![S(state,@"scene") isEqual:@"play"]||D(state[@"transition"])||D(state[@"movie"]))return nil;
@@ -513,12 +523,38 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  if([_gpuTextRejectedKey isEqual:key]){_gpuTextLast=@"unsupported atlas layout";return NO;}
  WOHMetalTextPage *entry=[_gpuTextPages objectForKey:key];
  if(!entry){
-  CFTimeInterval begin=CACurrentMediaTime();WOHTextAtlasPage *page=nil;
+  CFTimeInterval begin=CACurrentMediaTime();WOHTextAtlasPage *page=nil;id<MTLTexture> tex=nil;
+  const BOOL enabled=![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disablePersistentGlyphAtlas"]&&![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGlyphRasterCache"];
+  if(woh_ios::gpu_text::persistentWriteAllowed(enabled,_busy,_persistentGlyphFault)){
+   if(!_persistentGlyphTexture){
+    constexpr NSUInteger side=woh_ios::gpu_text::Packer::side;
+    MTLTextureDescriptor *desc=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:side height:side mipmapped:NO];desc.storageMode=MTLStorageModeShared;desc.usage=MTLTextureUsageShaderRead;
+    _persistentGlyphTexture=[self.device newTextureWithDescriptor:desc];if(_persistentGlyphTexture)_persistentGlyphSlots=[NSMutableDictionary dictionary];
+   }
+   if(_persistentGlyphTexture){
+    __block BOOL full=NO;
+    WOHTextAtlasStore store=^WOHTextAtlasSlot *(NSArray *tileKey,NSData *pixels,CGRect ink,NSUInteger w,NSUInteger h){
+     WOHTextAtlasSlot *slot=self->_persistentGlyphSlots[tileKey];if(slot){if(!pixels)++self->_persistentGlyphHits;return slot;}
+     if(!pixels)return nil;
+     if(!w||!h||w>2048||h>2048||pixels.length!=w*h*4)return nil;
+     int ax=0,ay=0;if(self->_persistentGlyphSlots.count>=2048||!woh_ios::gpu_text::appendSlot(self->_persistentGlyphPack,(int)w,(int)h,ax,ay)){full=YES;return nil;}
+     [self->_persistentGlyphTexture replaceRegion:MTLRegionMake2D(ax,ay,w,h) mipmapLevel:0 withBytes:pixels.bytes bytesPerRow:w*4];
+     slot=[WOHTextAtlasSlot new];slot.source=CGRectMake(ax,ay,w,h);slot.ink=ink;self->_persistentGlyphSlots[tileKey]=slot;++self->_persistentGlyphUploads;self->_persistentGlyphBytes+=pixels.length;return slot;
+    };
+    @try {try {page=[_textRenderer buildPersistentGPUAtlas:d language:lang textEdge:edge store:store];}catch(const std::exception &){} } @catch(NSException *e){page=nil;}
+    if(page){tex=_persistentGlyphTexture;++_persistentGlyphPages;}
+    else if(full){++_persistentGlyphRotations;[self resetPersistentGlyphAtlas];}
+   }
+  }
+  if(!page){
+   if(enabled)++_persistentGlyphFallbacks;
+
   @try {try {page=[_textRenderer buildGPUAtlas:d language:lang textEdge:edge];}catch(const std::exception &){} } @catch(NSException *e){}
   if(!page||!page.pixels){_gpuTextRejectedKey=key;_gpuTextLast=@"unsupported atlas layout";return NO;}
-  id<MTLTexture> tex=[self textureWidth:page.width height:page.height bytes:page.pixels.bytes];
+  tex=[self textureWidth:page.width height:page.height bytes:page.pixels.bytes];
+  }
   if(!tex){_gpuTextRejectedKey=key;_gpuTextLast=@"atlas allocation failed";return NO;}
-  entry=[WOHMetalTextPage new];entry.page=page;entry.texture=tex;NSUInteger cost=page.pixels.length;page.pixels=nil;[_gpuTextPages setObject:entry forKey:key cost:cost];
+  entry=[WOHMetalTextPage new];entry.page=page;entry.texture=tex;NSUInteger cost=page.pixels?page.pixels.length:tex.width*tex.height*4;page.pixels=nil;[_gpuTextPages setObject:entry forKey:key cost:cost];
   double ms=(CACurrentMediaTime()-begin)*1000.;++_gpuTextBuilds;_gpuTextBuildMs+=ms;_gpuTextPeakMs=std::max(_gpuTextPeakMs,ms);
  }else ++_gpuTextHits;
  CFTimeInterval encodeStart=CACurrentMediaTime();WOHTextAtlasPage *page=entry.page;CGFloat font=page.font;
@@ -998,7 +1034,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
   dispatch_async(dispatch_get_main_queue(),^{
    SceneView *v=weakSelf;if(!v)return;
    if(!gpuError){++v->_perfCommands;if(didPresent)++v->_perfFrames;double dt=completed.GPUEndTime-completed.GPUStartTime;if(completed.GPUStartTime>0&&dt>=0&&std::isfinite(dt)){++v->_perfGPUFrames;v->_perfGPUSeconds+=dt;}}
-   if(gpuError){[v->_gpuTextGroups removeAllObjects];++v->_gpuTextGroupEpoch;v->_pipelineFailure=gpuError;v->_staticBackgroundKey=nil;v->_captureKey=nil;v->_hasRenderedFrame=NO;v->_renderedSnapshot=nil;}
+   if(gpuError){if(v->_persistentGlyphTexture||v->_persistentGlyphPages){v->_persistentGlyphFault=YES;[v resetPersistentGlyphAtlas];[v->_gpuTextPages removeAllObjects];} [v->_gpuTextGroups removeAllObjects];++v->_gpuTextGroupEpoch;v->_pipelineFailure=gpuError;v->_staticBackgroundKey=nil;v->_captureKey=nil;v->_hasRenderedFrame=NO;v->_renderedSnapshot=nil;}
    // Completion callbacks need not arrive in submission order. Only the
    // newest submission may publish a snapshot or acknowledge the runtime.
    if(v->_frameBatch.latest(slot)){
@@ -1045,7 +1081,8 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  [cmd commit];[cmd waitUntilCompleted];return makeImage(cmd);
 }
 - (NSString *)textPerformanceDiagnostic {
- return [NSString stringWithFormat:@"Text builds %lu / hits %lu / background reuse %lu\nText draw avg %.1f ms / upload avg %.1f ms / peak %.1f ms\nCPU frame encode peak %.1f ms (includes image loads)\nGPU text atlas: builds %lu / hits %lu / frames %lu / fallback %lu\nGPU text build avg %.1f ms / peak %.1f ms / encode avg %.1f ms\nGPU text last: %@\nGPU opacity groups: frames %lu / builds %lu / hits %lu / budget 16 MiB\nGPU fallback reasons: %@\nBackground eligible %lu / misses %lu\nBackground block reasons: %@\nFrame pipeline: %@ / overlap %lu / deferred %lu / peak in-flight %lu\n%@",(unsigned long)_textBuilds,(unsigned long)_textHits,(unsigned long)_backgroundHits,_textBuilds?_textDrawMs/_textBuilds:0.,_textBuilds?_textUploadMs/_textBuilds:0.,_textPeakMs,_framePeakMs,(unsigned long)_gpuTextBuilds,(unsigned long)_gpuTextHits,(unsigned long)_gpuTextFrames,(unsigned long)_gpuTextFallbacks,_gpuTextBuilds?_gpuTextBuildMs/_gpuTextBuilds:0.,_gpuTextPeakMs,_gpuTextFrames?_gpuTextEncodeMs/_gpuTextFrames:0.,_gpuTextLast?:@"—",(unsigned long)_gpuTextGroupedFrames,(unsigned long)_gpuTextGroupBuilds,(unsigned long)_gpuTextGroupHits,RenderReasons(_gpuTextReasons),(unsigned long)_backgroundEligible,(unsigned long)_backgroundMisses,RenderReasons(_backgroundReasons),_pipelineFault?@"disabled after Metal error":([NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableFramePipeline"]?@"off":@"on"),(unsigned long)_pipelineOverlaps,(unsigned long)_pipelineDefers,(unsigned long)_pipelinePeak,[_textRenderer rasterCacheDiagnostic]];
+ NSString *base=[NSString stringWithFormat:@"Text builds %lu / hits %lu / background reuse %lu\nText draw avg %.1f ms / upload avg %.1f ms / peak %.1f ms\nCPU frame encode peak %.1f ms (includes image loads)\nGPU text atlas: builds %lu / hits %lu / frames %lu / fallback %lu\nGPU text build avg %.1f ms / peak %.1f ms / encode avg %.1f ms\nGPU text last: %@\nGPU opacity groups: frames %lu / builds %lu / hits %lu / budget 16 MiB\nGPU fallback reasons: %@\nBackground eligible %lu / misses %lu\nBackground block reasons: %@\nFrame pipeline: %@ / overlap %lu / deferred %lu / peak in-flight %lu\n%@",(unsigned long)_textBuilds,(unsigned long)_textHits,(unsigned long)_backgroundHits,_textBuilds?_textDrawMs/_textBuilds:0.,_textBuilds?_textUploadMs/_textBuilds:0.,_textPeakMs,_framePeakMs,(unsigned long)_gpuTextBuilds,(unsigned long)_gpuTextHits,(unsigned long)_gpuTextFrames,(unsigned long)_gpuTextFallbacks,_gpuTextBuilds?_gpuTextBuildMs/_gpuTextBuilds:0.,_gpuTextPeakMs,_gpuTextFrames?_gpuTextEncodeMs/_gpuTextFrames:0.,_gpuTextLast?:@"—",(unsigned long)_gpuTextGroupedFrames,(unsigned long)_gpuTextGroupBuilds,(unsigned long)_gpuTextGroupHits,RenderReasons(_gpuTextReasons),(unsigned long)_backgroundEligible,(unsigned long)_backgroundMisses,RenderReasons(_backgroundReasons),_pipelineFault?@"disabled after Metal error":([NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableFramePipeline"]?@"off":@"on"),(unsigned long)_pipelineOverlaps,(unsigned long)_pipelineDefers,(unsigned long)_pipelinePeak,[_textRenderer rasterCacheDiagnostic]];
+ return [base stringByAppendingFormat:@"\nPersistent glyph atlas: %@ / pages %lu / hits %lu / uploads %lu (%.2f MiB) / rotations %lu / fallback %lu / resident slots %lu",_persistentGlyphFault?@"disabled after Metal error":([NSUserDefaults.standardUserDefaults boolForKey:@"woh.disablePersistentGlyphAtlas"]?@"off":@"on"),(unsigned long)_persistentGlyphPages,(unsigned long)_persistentGlyphHits,(unsigned long)_persistentGlyphUploads,_persistentGlyphBytes/1048576.,(unsigned long)_persistentGlyphRotations,(unsigned long)_persistentGlyphFallbacks,(unsigned long)_persistentGlyphSlots.count];
 }
 - (NSDictionary<NSString *,NSNumber *> *)takePerformanceSample {NSDictionary *sample=@{@"frames":@(_perfFrames),@"commands":@(_perfCommands),@"loadingImages":@(_warmBusy?1:0),@"failedImages":@(_failedImages.count),@"gpuFrames":@(_perfGPUFrames),@"gpuSeconds":@(_perfGPUSeconds),@"renderWidth":@(_renderWidth),@"renderHeight":@(_renderHeight),@"cacheHits":@(_cacheHits),@"cacheMisses":@(_cacheMisses),@"warmHits":@(_warmCacheHits),@"warmLoads":@(_warmLoads),@"warmBytes":@(_warmBytes),@"warmCandidates":@(_warmCandidateCount),@"warmAttempted":@(_warmAttemptCount),@"warmFailures":@(_warmFailures),@"warmOversize":@(_warmOversizeSkips)};_perfFrames=_perfGPUFrames=_perfCommands=0;_perfGPUSeconds=0;_cacheHits=_cacheMisses=_warmCacheHits=_warmLoads=_warmBytes=0;return sample;}
 - (void)retryFrame {++_renderRevision;_renderedSnapshot=nil;[self setNeedsDisplay];}

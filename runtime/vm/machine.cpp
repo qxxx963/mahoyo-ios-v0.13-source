@@ -122,56 +122,106 @@ int32_t Machine::pop() { if(stack_.empty()) throw Error("VM evaluation stack und
 int32_t Machine::peek(size_t depth) const { if(depth>=stack_.size()) throw Error("VM peek underflow"); return stack_[stack_.size()-1-depth]; }
 uint32_t Machine::readOperand() { auto v=word(arena_,pc_); pc_+=4; if(pc_>modules_.at(currentModule_).end) throw Error("Operand outside current module"); if(captureOperands_)operandBytes_+=4; return v; }
 uint32_t Machine::modulePc() const { return modules_.empty()?0:pc_-modules_.at(currentModule_).code; }
-// Only recognize directly encoded constant image calls. Do not follow branches,
-// execute scripts, resolve variables, or guess inherited clone variants.
-std::vector<std::string> Machine::upcomingImageNames() const {
-    std::vector<std::string> out;
-    if(modules_.empty()||currentModule_>=modules_.size()||flow_!=Flow::Yield)return out;
+// Advisory lexical scan. It never executes instructions or changes the VM stack/PC.
+// Unlike the first version, it scans through bounded control-flow boundaries and
+// understands both 0x240 (18 arguments) and 0x242 (19 arguments). False positives
+// are acceptable here: candidates are advisory, bounded, and never affect execution.
+ImageLookaheadScan Machine::upcomingImageScan() const {
+    ImageLookaheadScan result;
+    if(modules_.empty()||currentModule_>=modules_.size()) { result.stopReason="no-module"; return result; }
+    if(flow_!=Flow::Yield) { result.stopReason="not-yielded"; return result; }
     const auto& m=modules_[currentModule_];
-    if(pc_<m.code||pc_>=m.end||m.end>arena_.size())return out;
-    struct Literal {uint32_t op=0,value=0;};
-    std::array<Literal,18> args{};size_t count=0;
+    if(pc_<m.code||pc_>=m.end||m.end>arena_.size()) { result.stopReason="pc-out-of-range"; return result; }
+
+    struct Literal { uint32_t op=0,value=0; };
+    std::array<Literal,19> args{};
+    size_t count=0;
     const auto imageName=[&](uint32_t offset)->std::string {
-        if(offset>=m.end-m.code)return {};
-        size_t pos=size_t(m.code)+offset;std::string name;
-        while(pos<m.end&&name.size()<128){
+        if(offset>=m.end-m.code) return {};
+        size_t pos=size_t(m.code)+offset;
+        std::string name;
+        while(pos<m.end&&name.size()<128) {
             unsigned char c=arena_[pos++];
-            if(!c)return name;
-            if(c>='A'&&c<='Z')c+=('a'-'A');
-            if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.'))return {};
+            if(!c) return name;
+            if(c>='A'&&c<='Z') c+=('a'-'A');
+            if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.')) return {};
             name.push_back(char(c));
         }
         return {};
     };
+    const auto appendCandidate=[&](const Literal *a,size_t n,uint32_t op) {
+        const size_t shift=op==0x242?1u:0u;
+        const size_t nameIndex=16u+shift;
+        const size_t idIndex=17u+shift;
+        const size_t variantXIndex=8u+shift;
+        const size_t variantYIndex=7u+shift;
+        if(n!=(op==0x240?18u:19u)||a[nameIndex].op!=3||a[idIndex].op!=0||a[idIndex].value>=64||
+           a[variantXIndex].op!=0||a[variantYIndex].op!=0||
+           a[variantXIndex].value>9999||a[variantYIndex].value>9999) {
+            ++result.malformedImageCalls;
+            return;
+        }
+        std::string name=imageName(a[nameIndex].value);
+        if(name.empty()||name.front()=='.'||name.find("..")!=std::string::npos||name=="black"||name=="white") {
+            ++result.malformedImageCalls;
+            return;
+        }
+        const auto dot=name.rfind('.');
+        if(dot==std::string::npos) name+=".mzp";
+        else {
+            const auto ext=name.substr(dot);
+            if(ext!=".mzp"&&ext!=".cbg") { ++result.malformedImageCalls; return; }
+        }
+        const auto variantX=a[variantXIndex].value,variantY=a[variantYIndex].value;
+        if(variantX||variantY) {
+            const auto extension=name.rfind('.');
+            char suffix[32];std::snprintf(suffix,sizeof(suffix),"_%02u_%02u",unsigned(variantX),unsigned(variantY));
+            name.insert(extension,suffix);
+        }
+        if(std::find(result.names.begin(),result.names.end(),name)==result.names.end()&&result.names.size()<8)
+            result.names.push_back(std::move(name));
+    };
+
     uint32_t at=pc_;
-    for(unsigned instructions=0;instructions<768&&m.end-at>=4&&at-pc_<16384&&out.size()<8;++instructions){
-        const auto op=word(arena_,at);unsigned words=1;
-        if(op<=3||op==8||op==9||op==10||op==0x19)words=2;
-        else if(op==0x7b)words=4;else if(op==0x7f)words=3;
-        if(op>0xffff||m.end-at<words*4)break;
-        // No linear continuation after an unconditional jump, return or module switch.
-        if(op==0x18||op==0x1b||op==0xf0||op==0xf3||op==0xf4)break;
-        if(op==0||op==1||op==3){
-            if(count==args.size()){std::move(args.begin()+1,args.end(),args.begin());--count;}
-            args[count++]={op,word(arena_,at+4)};
-        }else{
-            if((op==0x240||op==0x242)&&count==args.size()&&args[7].op==0&&args[8].op==0&&args[17].op==0&&args[17].value<64&&(args[16].op==1||args[16].op==3)){
-                const auto x=args[8].value,y=args[7].value;
-                auto name=imageName(args[16].value);
-                if(x<=9999&&y<=9999&&!name.empty()&&name.front()!='.'&&name.find("..") == std::string::npos&&name!="black"&&name!="white"){
-                    auto dot=name.rfind('.');if(dot==std::string::npos){name+=".mzp";dot=name.size()-4;}
-                    const auto ext=name.substr(dot);
-                    if(ext==".mzp"||ext==".cbg"){
-                        if(x||y){char suffix[32];std::snprintf(suffix,sizeof(suffix),"_%02u_%02u",unsigned(x),unsigned(y));name.insert(dot,suffix);}
-                        if(std::find(out.begin(),out.end(),name)==out.end())out.push_back(std::move(name));
-                    }
-                }
-            }
+    for(unsigned instruction=0;instruction<768&&m.end-at>=4&&at-pc_<16384&&result.names.size()<8;++instruction) {
+        const auto op=word(arena_,at);
+        unsigned words=1;
+        if(op<=3||op==8||op==9||op==10||op==0x19) words=2;
+        else if(op==0x7b) words=4;
+        else if(op==0x7f) words=3;
+        if(op>0xffff||m.end-at<words*4) { result.stopReason="invalid-instruction-span"; break; }
+        ++result.instructionsScanned;
+        if(op==0x240||op==0x242) {
+            ++result.imageOpcodes;
+            appendCandidate(args.data(),count,op);
             count=0;
+        } else if(op==0||op==1||op==3) {
+            if(count==args.size()) {
+                std::move(args.begin()+1,args.end(),args.begin());
+                --count;
+            }
+            args[count++]={op,word(arena_,at+4)};
+        } else {
+            // These opcodes change control flow or consume the expression stack.
+            // Continue a linear, bounded scan rather than following the target;
+            // this discovers image calls in adjacent branches/functions without
+            // ever running them. A terminal module halt is the only hard stop.
+            if(op==0x18||op==0x19||op==0x1a||op==0x1b||op==0x1c||op==0xf0||op==0xf3)
+                ++result.controlFlowOpcodes;
+            count=0;
+            if(op==0xf4) { result.stopReason="module-halt"; break; }
         }
         at+=words*4;
     }
-    return out;
+    if(result.stopReason=="not-scanned") {
+        if(result.names.size()>=8) result.stopReason="candidate-limit";
+        else if(result.instructionsScanned>=768||at-pc_>=16384) result.stopReason="scan-budget";
+        else result.stopReason="module-end";
+    }
+    return result;
+}
+std::vector<std::string> Machine::upcomingImageNames() const {
+    return upcomingImageScan().names;
 }
 const std::string& Machine::moduleName() const { static const std::string empty; return modules_.empty()?empty:modules_.at(currentModule_).name; }
 void Machine::jump(uint32_t address) {

@@ -9,6 +9,14 @@
 
 namespace mahoyo::vm {
 enum class Flow { Continue, Yield, Halt };
+struct ImageLookaheadScan {
+    std::vector<std::string> names;
+    uint32_t instructionsScanned = 0;
+    uint32_t imageOpcodes = 0;
+    uint32_t malformedImageCalls = 0;
+    uint32_t controlFlowOpcodes = 0;
+    std::string stopReason = "not-scanned";
+};
 class Machine;
 class Host {
 public:
@@ -57,6 +65,7 @@ public:
     uint32_t pc() const { return pc_; }
     uint32_t modulePc() const;
     // Advisory lexical scan: never executes instructions or modifies VM state.
+    ImageLookaheadScan upcomingImageScan() const;
     std::vector<std::string> upcomingImageNames() const;
     bool sameExecutionPoint(const Machine& other) const;
     const std::string& moduleName() const;

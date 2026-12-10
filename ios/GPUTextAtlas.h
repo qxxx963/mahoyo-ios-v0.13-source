@@ -32,4 +32,10 @@ inline bool copyTileRGBA(uint8_t* dst,int dw,int dh,int x,int y,const uint8_t* s
  return true;
 }
 struct Packer {int x=0,y=0,row=0; static constexpr int side=2048; bool add(int w,int h,int& ox,int& oy){if(w<=0||h<=0||w>side||h>side)return false;if(x+w>side){y+=row;x=0;row=0;}if(y+h>side)return false;ox=x;oy=y;x+=w;row=std::max(row,h);return true;}int height()const{return y+row;}};
+// Append-only slots; failed allocations never mutate the active shelf.
+inline bool appendSlot(Packer& pack,int w,int h,int& x,int& y){
+ auto next=pack;int nx=0,ny=0;if(!next.add(w,h,nx,ny))return false;
+ pack=next;x=nx;y=ny;return true;
+}
+inline constexpr bool persistentWriteAllowed(bool enabled,bool busy,bool fault){return enabled&&!busy&&!fault;}
 }

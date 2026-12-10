@@ -347,6 +347,9 @@ struct Runtime final:mahoyo::vm::Host {
     std::string lookaheadIdentity,lookaheadLanguage,cachedLookahead="[]";
     uint32_t lookaheadPc=0;
     uint64_t lookaheadEpoch=0;
+    uint32_t lookaheadScanned=0,lookaheadImageOpcodes=0,lookaheadMalformed=0;
+    uint32_t lookaheadControlFlow=0,lookaheadRecognized=0,lookaheadInventoryMisses=0,lookaheadAccepted=0;
+    std::string lookaheadStopReason="not-scanned";
     uint32_t randomState=1;
     mahoyo::particles::Overlays particleOverlays;
     std::string mode="title",paragraph,error,notice,result,wait;
@@ -2328,22 +2331,37 @@ struct Runtime final:mahoyo::vm::Host {
     }
 #include "history_rewind.inc"
     std::string imageLookaheadJson(bool historyPreview){
-        if(historyPreview||!machine||mode!="play"||wait!="input"||skipping||automatic||!error.empty())return "[]";
+        if(historyPreview||!machine||mode!="play"||wait!="input"||skipping||automatic||!error.empty()){
+            lookaheadScanned=lookaheadImageOpcodes=lookaheadMalformed=lookaheadControlFlow=0;
+            lookaheadRecognized=lookaheadInventoryMisses=lookaheadAccepted=0;
+            lookaheadStopReason=historyPreview?"history-preview":"not-manual-input";
+            return "[]";
+        }
         // Cache by immutable script identity + current PC and session/locale.
         // Repeated reveal ticks must not repeatedly scan bytecode or inventory.
         try{
             const auto& identity=machine->moduleIdentity();const auto pc=machine->modulePc();const auto& language=languageAssets.current();
             if(lookaheadIdentity==identity&&lookaheadPc==pc&&lookaheadEpoch==runtimeEpoch&&lookaheadLanguage==language)return cachedLookahead;
+            const auto scan=machine->upcomingImageScan();
+            lookaheadScanned=scan.instructionsScanned;lookaheadImageOpcodes=scan.imageOpcodes;
+            lookaheadMalformed=scan.malformedImageCalls;lookaheadControlFlow=scan.controlFlowOpcodes;
+            lookaheadRecognized=(uint32_t)scan.names.size();lookaheadInventoryMisses=0;lookaheadAccepted=0;
+            lookaheadStopReason=scan.stopReason;
             std::ostringstream out;out<<'[';bool first=true;
-            for(const auto& name:machine->upcomingImageNames()){
-                // Only resources known to the prepared dimensions inventory.
-                // No filesystem probes or image decoding in the VM scan.
-                if(!imageSizes.count(name))continue;
-                if(!first)out<<',';first=false;out<<quote(name);
+            for(const auto& name:scan.names){
+                // The prepared dimensions inventory is the allow-list. No
+                // filesystem probes or image decoding happen during VM scan.
+                if(!imageSizes.count(name)){++lookaheadInventoryMisses;continue;}
+                if(!first)out<<',';first=false;out<<quote(name);++lookaheadAccepted;
             }
             out<<']';cachedLookahead=out.str();lookaheadIdentity=identity;lookaheadPc=pc;lookaheadEpoch=runtimeEpoch;lookaheadLanguage=language;
             return cachedLookahead;
-        }catch(...){return "[]";} // advisory only; never fail the game snapshot
+        }catch(...){
+            lookaheadScanned=lookaheadImageOpcodes=lookaheadMalformed=lookaheadControlFlow=0;
+            lookaheadRecognized=lookaheadInventoryMisses=lookaheadAccepted=0;
+            lookaheadStopReason="scan-exception";
+            return "[]";
+        } // advisory only; never fail the game snapshot
     }
     std::string snapshot(bool historyPreview=false) {
 #ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
@@ -2353,6 +2371,7 @@ struct Runtime final:mahoyo::vm::Host {
 
         bool scheduled=(!paused&&error.empty()&&mode!="history"&&wait!="transitionReady"&&wait!="movieReady"&&((inputRegion.needsTick()|| !opening.active()&&(alphaRules.running()||particleOverlays.needsTimedUpdates()||waveScheduled()||globalShakeBusy()||layerShakeBusy()||intermission.needsTick()||musicNeedsTick()||windowFade.active()||(mode=="play"&&!hidden&&readFade.active())||reveal.active()||!fades.empty()||std::any_of(effects.begin(),effects.end(),[](const Effect& e){return !e.paused;})||!motions.empty()||!transforms.empty()||!shakes.empty()))||!audioFades.empty()||!pendingSounds.empty()||!pendingVolumeFades.empty()||wait=="frame"||wait=="animation"||wait=="transition"||wait=="budget"||(wait=="voice"&&(nextSceneActive||skipping||!voicePlaying()))||((nextSceneActive||skipping||(automatic&&(tick<deadline||!voicePlaying())))&&wait=="input")));int noiseWake=(!paused&&error.empty()&&(mode=="play"||mode=="teatime")&&!opening.active()&&wait!="transitionReady"&&wait!="movieReady")?noise.minimumPeriod():0;int nextTick=scheduled?16:noiseWake;tickBootstrapMs=nextTick?nextTick:16;if(!nextTick)havePlatformTime=false;
         const auto currentScreenWave=screenWaveJson();const auto currentParticles=particleOverlays.json();
+        const auto currentImageLookahead=imageLookaheadJson(historyPreview);
         std::ostringstream s;s.imbue(std::locale::classic());s<<std::setprecision(9);
         s<<"{\"runtimeEpoch\":"<<quote(std::to_string(runtimeEpoch))<<",\"alphaRulePrepareAck\":"<<(alphaRules.pending()&&transition.active&&wait=="transitionReady"?quote(alphaRules.ack(transition.id,version)):"null")<<",\"windowMode\":"<<windowMode<<",\"windowAlphaFixed16\":"<<windowFade.currentFixed16()<<",\"windowVisible\":"<<(windowFade.visible()?"true":"false")<<",\"version\":"<<version<<",\"designWidth\":1920,\"designHeight\":1080,\"scene\":"<<quote(mode)<<",\"waiting\":"<<quote(wait)<<",\"error\":"<<quote(error)<<",\"notice\":"<<quote(notice)<<",\"automatic\":"<<(automatic?"true":"false")<<",\"skipping\":"<<(skipping?"true":"false")<<",\"revealing\":"<<(reveal.active()?"true":"false")<<",\"canSave\":"<<(canSaveNow()?"true":"false")<<",\"nextTickMs\":"<<nextTick<<",\"layers\":"<<layerJson();
         s<<",\"inputRegion\":"<<inputRegionJson();
@@ -2383,8 +2402,8 @@ struct Runtime final:mahoyo::vm::Host {
 #ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
         s<<",\"canNextScene\":"<<(canNextScene()?"true":"false")<<",\"nextSceneActive\":"<<(nextSceneActive?"true":"false")<<",\"nextSceneRevision\":"<<quote(nextSceneRevision())<<",\"canPreviousScene\":"<<(canPreviousScene()?"true":"false")<<",\"sceneCheckpointCount\":"<<sceneHistory.size()<<",\"sceneCheckpointBytes\":"<<sceneHistory.bytes()<<",\"sceneCheckpointRevision\":"<<quote(std::to_string(sceneHistoryRevision));
 #endif
-        s<<",\"choice\":"<<choiceJson()<<",\"screenWave\":"<<currentScreenWave<<",\"gallery\":"<<galleryJson()<<",\"musicRoom\":"<<musicJson()<<",\"archive\":"<<archiveJson()<<",\"modal\":"<<intermissionJson()<<",\"sharedGeneration\":"<<sharedState.generation<<",\"preloads\":"<<preloadJson()<<",\"seenImageCount\":"<<seenImages.size()<<",\"trophyCount\":"<<trophies.size()<<",\"platinumUnlocked\":"<<(trophies.size()==26?"true":"false")<<",\"edition\":"<<quote(languageAssets.edition())<<",\"language\":"<<quote(languageAssets.current())<<",\"textLine\":"<<textLine<<",\"module\":"<<quote(machine?machine->moduleName():"")<<",\"instructions\":"<<(machine?machine->instructionsExecuted():0)<<",\"sourceLine\":"<<(machine?machine->sourceLine():0)<<",\"modulePc\":"<<(machine?machine->modulePc():0)<<",\"historyCaptureId\":"<<quote(!historyCaptureIds.empty()?std::to_string(historyCaptureIds.back()):"0")<<",\"canReadSkip\":"<<(knownReadPoint()?"true":"false")<<",\"canReplayVoice\":"<<(!historyMeta.rows.empty()&&!historyMeta.rows.back().voices.empty()?"true":"false");
-        s<<",\"imageLookahead\":"<<imageLookaheadJson(historyPreview);
+        s<<",\"choice\":"<<choiceJson()<<",\"screenWave\":"<<currentScreenWave<<",\"gallery\":"<<galleryJson()<<",\"musicRoom\":"<<musicJson()<<",\"archive\":"<<archiveJson()<<",\"modal\":"<<intermissionJson()<<",\"sharedGeneration\":"<<sharedState.generation<<",\"preloads\":"<<preloadJson()<<",\"imageLookaheadStats\":{\"scanned\":"<<lookaheadScanned<<",\"imageOpcodes\":"<<lookaheadImageOpcodes<<",\"malformed\":"<<lookaheadMalformed<<",\"controlFlow\":"<<lookaheadControlFlow<<",\"recognized\":"<<lookaheadRecognized<<",\"inventoryMisses\":"<<lookaheadInventoryMisses<<",\"accepted\":"<<lookaheadAccepted<<",\"stop\":"<<quote(lookaheadStopReason)<<"},\"seenImageCount\":"<<seenImages.size()<<",\"trophyCount\":"<<trophies.size()<<",\"platinumUnlocked\":"<<(trophies.size()==26?"true":"false")<<",\"edition\":"<<quote(languageAssets.edition())<<",\"language\":"<<quote(languageAssets.current())<<",\"textLine\":"<<textLine<<",\"module\":"<<quote(machine?machine->moduleName():"")<<",\"instructions\":"<<(machine?machine->instructionsExecuted():0)<<",\"sourceLine\":"<<(machine?machine->sourceLine():0)<<",\"modulePc\":"<<(machine?machine->modulePc():0)<<",\"historyCaptureId\":"<<quote(!historyCaptureIds.empty()?std::to_string(historyCaptureIds.back()):"0")<<",\"canReadSkip\":"<<(knownReadPoint()?"true":"false")<<",\"canReplayVoice\":"<<(!historyMeta.rows.empty()&&!historyMeta.rows.back().voices.empty()?"true":"false");
+        s<<",\"imageLookahead\":"<<currentImageLookahead;
         s<<",\"readProgress\":{\"modules\":"<<readProgress.executed.entries().size()<<",\"markedBytes\":"<<readProgress.executed.markedBytes()<<",\"confirmed\":"<<readProgress.confirmed.size()<<",\"persistenceBlocked\":"<<(readProgressBlocked?"true":"false")<<'}';
         if(machine&&machine->executionBitmapEnabled()){const auto& b=machine->executionBitmap();s<<",\"executionBitmapDiagnostic\":{\"modules\":"<<b.entries().size()<<",\"markedBytes\":"<<b.markedBytes()<<",\"allocatedBytes\":"<<b.allocatedBytes()<<",\"pending\":"<<(machine->executionBitmapPending()?"true":"false")<<",\"dropped\":"<<machine->executionBitmapDropped()<<'}';}
         s<<'}';result=s.str();auto start=result.find("\"layers\":")+9,end=result.find(",\"text\":",start);presentedLayers=result.substr(start,end-start);start=end+8;end=result.find(",\"actions\":",start);presentedText=result.substr(start,end-start);presentedMovie=movieJson();presentedScene=mode;presentedModule=machine?machine->moduleName():"";presentedScreenWave=currentScreenWave;presentedParticles=currentParticles;return result;

@@ -118,6 +118,8 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
 @end
 @implementation WOHTextAtlasPage
 @end
+@implementation WOHTextAtlasSlot
+@end
 // Cache immutable raster tiles, keyed by the full style and exact tile-local
 // positions. No quantization of the glyph's subpixel phase is performed.
 @interface WOHGlyphRaster : NSObject
@@ -152,7 +154,7 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
 - (NSString *)rasterCacheDiagnostic {return [NSString stringWithFormat:@"Glyph tiles: raster builds %lu / cache hits %lu / same-page reused %lu / budget 24 MiB",(unsigned long)_rasterBuilds,(unsigned long)_rasterHits,(unsigned long)_rasterReused];}
 // Rasterize only once per unique tile; the ordinary CoreText renderer remains the
 // authority for unsupported clusters, multi-character ruby and unusual layouts.
-- (WOHTextAtlasPage *)buildCachedGPUAtlas:(NSDictionary *)d language:(NSString *)language textEdge:(BOOL)textEdge {
+- (WOHTextAtlasPage *)buildCachedGPUAtlas:(NSDictionary *)d language:(NSString *)language textEdge:(BOOL)textEdge store:(WOHTextAtlasStore)store {
  if(!ValidLanguage(language))language=@"zh-Hans";
  if([NSUserDefaults.standardUserDefaults boolForKey:@"woh.experimentalBitmapFont"])return nil;
  NSString *text=[d[@"text"] isKindOfClass:NSString.class]?d[@"text"]:@"";
@@ -190,11 +192,19 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
   else {int ax=0,ay=0;if(!pack.add(tw,th,ax,ay))return nil;source=CGRectMake(ax,ay,tw,th);slots[tileKey]=[NSValue valueWithCGRect:source];}
   WOHTextAtlasGlyph *rec=[WOHTextAtlasGlyph new];rec.destination=CGRectMake(left,top,tw,th);rec.source=source;rec.start=g.start;rec.baseline=g.baseline;rec.advanceEnd=g.x+g.width;[records addObject:rec];[tileKeys addObject:tileKey];
  }
- const NSUInteger aw=woh_ios::gpu_text::Packer::side,ah=pack.height();if(!ah)return nil;
- NSMutableData *pixels=[NSMutableData dataWithLength:aw*ah*4];if(!pixels)return nil;
+ const NSUInteger aw=woh_ios::gpu_text::Packer::side,ah=store?aw:pack.height();if(!pack.height())return nil;
+ NSMutableData *pixels=store?nil:[NSMutableData dataWithLength:aw*ah*4];if(!store&&!pixels)return nil;
+ NSMutableDictionary<NSArray *,WOHTextAtlasSlot *> *persistentSlots=store?[NSMutableDictionary dictionary]:nil;
  NSMutableDictionary<NSArray *,WOHGlyphRaster *> *pageTiles=[NSMutableDictionary dictionary];
  for(NSUInteger i=0;i<records.count;++i){const auto& g=lay.glyphs[i];WOHTextAtlasGlyph *rec=records[i];CGRect dst=rec.destination,src=rec.source;
   NSArray *tileKey=tileKeys[i];int tw=(int)src.size.width,th=(int)src.size.height;
+  WOHTextAtlasSlot *persistent=store?(persistentSlots[tileKey]?:store(tileKey,nil,CGRectZero,tw,th)):nil;
+  if(persistent){
+   persistentSlots[tileKey]=persistent;
+   CGRect ink=persistent.ink;if(CGRectIsEmpty(ink)){rec.ink=CGRectZero;continue;}
+   rec.ink=CGRectOffset(ink,dst.origin.x,dst.origin.y);CGRect padded=CGRectInset(ink,-1,-1);
+   rec.destination=CGRectOffset(padded,dst.origin.x,dst.origin.y);rec.source=CGRectOffset(padded,persistent.source.origin.x,persistent.source.origin.y);continue;
+  }
   WOHGlyphRaster *tile=pageTiles[tileKey];
   if(!tile){
    tile=[_rasterTiles objectForKey:tileKey];
@@ -212,9 +222,11 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
     tile=[WOHGlyphRaster new];tile.pixels=rgba;tile.ink=bounds.status==woh_ios::gpu_text::InkStatus::empty?CGRectZero:CGRectMake(bounds.x,bounds.y,bounds.w,bounds.h);
     [_rasterTiles setObject:tile forKey:tileKey cost:rgba.length+512];++_rasterBuilds;
    }
-   if(tile.pixels.length!=(NSUInteger)tw*th*4||!woh_ios::gpu_text::copyTileRGBA((uint8_t *)pixels.mutableBytes,(int)aw,(int)ah,(int)src.origin.x,(int)src.origin.y,(const uint8_t *)tile.pixels.bytes,tw,th))return nil;
+   if(tile.pixels.length!=(NSUInteger)tw*th*4)return nil;
+   if(!store&&!woh_ios::gpu_text::copyTileRGBA((uint8_t *)pixels.mutableBytes,(int)aw,(int)ah,(int)src.origin.x,(int)src.origin.y,(const uint8_t *)tile.pixels.bytes,tw,th))return nil;
    pageTiles[tileKey]=tile;
   }
+  if(store){persistent=store(tileKey,tile.pixels,tile.ink,tw,th);if(!persistent)return nil;persistentSlots[tileKey]=persistent;src=persistent.source;}
   CGRect ink=tile.ink;if(CGRectIsEmpty(ink)){rec.ink=CGRectZero;continue;}
   rec.ink=CGRectOffset(ink,dst.origin.x,dst.origin.y);CGRect padded=CGRectInset(ink,-1,-1);
   rec.destination=CGRectOffset(padded,dst.origin.x,dst.origin.y);rec.source=CGRectOffset(padded,src.origin.x,src.origin.y);
@@ -273,8 +285,12 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
  WOHTextAtlasPage *page=[WOHTextAtlasPage new];page.pixels=pixels;page.width=aw;page.height=ah;page.glyphs=records;page.characters=lay.characters;page.font=font;page.leftEdge=lay.leftEdge;page.rightEdge=lay.rightEdge;page.rubyTop=lay.rubyTop;return page;
 }
 // Preserve the Build 403 atlas builder for A/B tests and raster failures.
+- (WOHTextAtlasPage *)buildPersistentGPUAtlas:(NSDictionary *)item language:(NSString *)language textEdge:(BOOL)textEdge store:(WOHTextAtlasStore)store {
+ if(!store||[NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGlyphRasterCache"])return nil;
+ return [self buildCachedGPUAtlas:item language:language textEdge:textEdge store:store];
+}
 - (WOHTextAtlasPage *)buildGPUAtlas:(NSDictionary *)item language:(NSString *)language textEdge:(BOOL)textEdge {
- if(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGlyphRasterCache"]){WOHTextAtlasPage *page=[self buildCachedGPUAtlas:item language:language textEdge:textEdge];if(page)return page;}
+ if(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGlyphRasterCache"]){WOHTextAtlasPage *page=[self buildCachedGPUAtlas:item language:language textEdge:textEdge store:nil];if(page)return page;}
  return [self buildLegacyGPUAtlas:item language:language textEdge:textEdge];
 }
 - (void)draw:(NSArray *)items language:(NSString *)language context:(CGContextRef)ctx textEdge:(BOOL)textEdge separateCursor:(BOOL)separateCursor cursorRect:(CGRect *)cursorRect cursorAlpha:(CGFloat *)cursorAlpha {
