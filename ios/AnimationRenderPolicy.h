@@ -13,4 +13,15 @@ inline constexpr bool canResize(bool busy,bool capture){return !busy&&!capture;}
 inline constexpr bool keepAlternate(bool enabled,unsigned long long headroom){return enabled&&headroom>=512ull*1024*1024;}
 inline constexpr bool staticTransition(bool enabled,bool transition,int mode){return !transition||(enabled&&(mode==0||mode==1));}
 inline constexpr bool overlapTransition(bool enabled,bool modeZero,bool running,bool captured,bool cached,bool safe,bool sameTransition){return enabled&&modeZero&&running&&captured&&cached&&safe&&sameTransition;}
+// Extend the reduced-resolution segment to engine-reported visual effects even
+// after the VM has returned to input wait. Movies remain on their AVPlayer path.
+inline constexpr bool visualActivity(bool transition,bool waitAnimation,bool screenWave,bool particles,bool layerWave,bool layerNoise,bool includeExtended){
+ return transition||waitAnimation||(includeExtended&&(screenWave||particles||layerWave||layerNoise));
+}
+inline constexpr bool holdAfterEffect(bool lockEnabled,bool sameRuntime,bool noMovie,unsigned elapsedMs){
+ return lockEnabled&&sameRuntime&&noMovie&&elapsedMs<=450;
+}
+inline constexpr bool useReduced(bool play,bool movie,bool frontend,bool dynamic,bool grace){
+ return play&&!movie&&!frontend&&(dynamic||grace);
+}
 }

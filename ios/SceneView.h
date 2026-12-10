@@ -14,6 +14,7 @@
 // Ordinary preset plus an independent, capped animation preset.
 - (void)setRenderPreset:(NSInteger)preset;
 - (void)setAnimationRenderPreset:(NSInteger)preset;
+- (void)setAnimationRenderLock:(BOOL)enabled;
 // Advisory prefetch cache budget, adjustable from the launcher tools drawer.
 - (NSUInteger)warmImageLimitMiB;
 - (void)setWarmImageLimitMiB:(NSUInteger)limitMiB;

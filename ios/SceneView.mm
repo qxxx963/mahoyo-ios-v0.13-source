@@ -61,6 +61,19 @@ static NSString *FrontendContext(NSDictionary *state,NSString *style){
 static NSArray *A(id v){return [v isKindOfClass:NSArray.class]?v:@[];}
 // Runtime serializes both particle family dictionaries even while inactive.
 // Do not confuse dictionary presence with an active effect or resource ACK.
+static BOOL HasActiveParticles(id raw){
+ NSDictionary *particles=D(raw);if(!particles)return NO;
+ for(NSString *name in @[@"fallNote",@"focusLine"]){NSDictionary *f=D(particles[name]);if(!f)continue;
+  if([f[@"active"] boolValue]||[f[@"pendingResource"] boolValue]||A(f[@"sprites"]).count>0)return YES;
+ }
+ return NO;
+}
+static void ActiveLayerEffects(NSDictionary *state,BOOL *wave,BOOL *noise){
+ *wave=NO;*noise=NO;
+ for(id raw in A(state[@"layers"])){NSDictionary *layer=D(raw);if(!layer||N(layer,@"alpha",1)<=.0001)continue;
+  if(D(layer[@"wave"]))*wave=YES;if(D(layer[@"noise"]))*noise=YES;
+ }
+}
 static BOOL ParticleBlocksReuse(id raw){
  if(!raw||raw==NSNull.null)return NO;
  NSDictionary *particles=D(raw);if(!particles||particles.count!=2)return YES;
@@ -194,6 +207,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  NSInteger _baseRenderPreset,_animationRenderPreset;
  NSArray<id<MTLTexture>> *_alternateSurfaces;
  NSUInteger _failedRenderWidth,_failedRenderHeight,_sizeSwitches,_surfaceReuse,_surfaceAllocations,_sizeFailures,_animationOverlaps,_transitionBackgroundHits,_animationLowFrames;
+ BOOL _animationRenderLock; CFTimeInterval _lastAnimationActivityTime; NSString *_animationActivityReason;
  NSUInteger _cacheHits,_cacheMisses,_warmCacheHits,_warmLoads,_warmBytes,_warmCacheBudgetMiB,_warmImageLimitMiB;
  NSUInteger _warmCandidateCount,_warmAttemptCount,_warmTotalLoads,_warmTotalBytes,_warmFailures,_warmOversizeSkips;
  NSString *_warmLastResult;
@@ -229,7 +243,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  if((self=[super initWithFrame:frame device:MTLCreateSystemDefaultDevice()])){
   self.backgroundColor=UIColor.blackColor;self.opaque=YES;self.colorPixelFormat=MTLPixelFormatBGRA8Unorm;self.framebufferOnly=YES;
   self.paused=YES;self.enableSetNeedsDisplay=YES;self.delegate=self;self.clearColor=MTLClearColorMake(0,0,0,1);
-  _renderWidth=W;_renderHeight=H;_animationRenderPreset=2;_localizedNames=[NSCache new];_localizedNames.countLimit=2048;_frontendCache=[NSCache new];_frontendCache.totalCostLimit=48*1024*1024;_titleArtCache=[NSCache new];_titleArtCache.totalCostLimit=24*1024*1024;_noiseFrames=[NSMutableDictionary dictionary];_cache=[NSCache new];_cache.totalCostLimit=96*1024*1024;_warmCache=[NSMutableDictionary dictionary];_warmOrder=[NSMutableArray array];_warmDeferred=[NSMutableDictionary dictionary];id warmBudgetStored=[NSUserDefaults.standardUserDefaults objectForKey:@"woh.warmCacheBudgetMiB"];NSUInteger requestedWarmBudget=[warmBudgetStored isKindOfClass:NSNumber.class]?[warmBudgetStored unsignedIntegerValue]:woh_ios::warmCacheDefaultMiB;_warmCacheBudgetMiB=woh_ios::clampWarmCacheBudgetMiB(requestedWarmBudget);id singleStored=[NSUserDefaults.standardUserDefaults objectForKey:@"woh.warmImageLimitMiB"];_warmImageLimitMiB=woh_ios::clampWarmImageMiB([singleStored isKindOfClass:NSNumber.class]?[singleStored unsignedIntegerValue]:woh_ios::warmImageDefaultMiB);_warmQueue=dispatch_queue_create("org.mahoyo.scene-prefetch",DISPATCH_QUEUE_SERIAL);_warmAttempted=[NSMutableSet new];_sceneImages=[NSMutableDictionary dictionary];_failedImages=[NSMutableDictionary dictionary];_textCache=[NSCache new];_textCache.totalCostLimit=32*1024*1024;_gpuTextPages=[NSCache new];_gpuTextPages.totalCostLimit=32*1024*1024;_gpuTextPages.countLimit=4;_gpuTextGroups=[NSCache new];_gpuTextGroups.countLimit=2;_gpuTextGroups.totalCostLimit=16*1024*1024;_textRenderer=[WOHNativeTextRenderer new];_gpuTextReasons=[NSMutableDictionary new];_backgroundReasons=[NSMutableDictionary new];
+  _renderWidth=W;_renderHeight=H;_animationRenderPreset=2;id animationLockStored=[NSUserDefaults.standardUserDefaults objectForKey:@"woh.animationRenderLock"];_animationRenderLock=animationLockStored?[animationLockStored boolValue]:YES;if(!animationLockStored)[NSUserDefaults.standardUserDefaults setBool:YES forKey:@"woh.animationRenderLock"];_animationActivityReason=@"idle";_localizedNames=[NSCache new];_localizedNames.countLimit=2048;_frontendCache=[NSCache new];_frontendCache.totalCostLimit=48*1024*1024;_titleArtCache=[NSCache new];_titleArtCache.totalCostLimit=24*1024*1024;_noiseFrames=[NSMutableDictionary dictionary];_cache=[NSCache new];_cache.totalCostLimit=96*1024*1024;_warmCache=[NSMutableDictionary dictionary];_warmOrder=[NSMutableArray array];_warmDeferred=[NSMutableDictionary dictionary];id warmBudgetStored=[NSUserDefaults.standardUserDefaults objectForKey:@"woh.warmCacheBudgetMiB"];NSUInteger requestedWarmBudget=[warmBudgetStored isKindOfClass:NSNumber.class]?[warmBudgetStored unsignedIntegerValue]:woh_ios::warmCacheDefaultMiB;_warmCacheBudgetMiB=woh_ios::clampWarmCacheBudgetMiB(requestedWarmBudget);id singleStored=[NSUserDefaults.standardUserDefaults objectForKey:@"woh.warmImageLimitMiB"];_warmImageLimitMiB=woh_ios::clampWarmImageMiB([singleStored isKindOfClass:NSNumber.class]?[singleStored unsignedIntegerValue]:woh_ios::warmImageDefaultMiB);_warmQueue=dispatch_queue_create("org.mahoyo.scene-prefetch",DISPATCH_QUEUE_SERIAL);_warmAttempted=[NSMutableSet new];_sceneImages=[NSMutableDictionary dictionary];_failedImages=[NSMutableDictionary dictionary];_textCache=[NSCache new];_textCache.totalCostLimit=32*1024*1024;_gpuTextPages=[NSCache new];_gpuTextPages.totalCostLimit=32*1024*1024;_gpuTextPages.countLimit=4;_gpuTextGroups=[NSCache new];_gpuTextGroups.countLimit=2;_gpuTextGroups.totalCostLimit=16*1024*1024;_textRenderer=[WOHNativeTextRenderer new];_gpuTextReasons=[NSMutableDictionary new];_backgroundReasons=[NSMutableDictionary new];
   [self addGestureRecognizer:[[UITapGestureRecognizer alloc]initWithTarget:self action:@selector(tapped:)]];
   [self addGestureRecognizer:[[UIHoverGestureRecognizer alloc]initWithTarget:self action:@selector(hardwareHover:)]];
   [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(memoryWarning:) name:UIApplicationDidReceiveMemoryWarningNotification object:nil];
@@ -282,7 +296,11 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 }
 - (id<MTLTexture>)frameTexture {return [self frameTextureWidth:_renderWidth height:_renderHeight];}
 - (void)updateAnimationRenderSize {
- BOOL dynamic=_dynamicKind==2&&!D(_state[@"movie"])&&!_pcMenuTextures&&!_frontendTextures;
+ BOOL movie=D(_state[@"movie"])!=nil;
+ BOOL sameRuntime=_lastAnimationActivityTime>0;
+ unsigned elapsedMs=sameRuntime?(unsigned)std::clamp((CACurrentMediaTime()-_lastAnimationActivityTime)*1000.,0.,60000.):60000u;
+ BOOL grace=woh_ios::animation_render::holdAfterEffect(_animationRenderLock,sameRuntime,!movie,elapsedMs);
+ BOOL dynamic=woh_ios::animation_render::useReduced([S(_state,@"scene") isEqual:@"play"],movie,_pcMenuTextures!=nil||_frontendTextures!=nil,_dynamicKind==2,grace);
  auto size=woh_ios::animation_render::target((int)_baseRenderPreset,(int)_animationRenderPreset,dynamic);
  if(size.width==_renderWidth&&size.height==_renderHeight){_requestedRenderWidth=_requestedRenderHeight=0;_failedRenderWidth=_failedRenderHeight=0;return;}
  if(size.width==_failedRenderWidth&&size.height==_failedRenderHeight){_requestedRenderWidth=_requestedRenderHeight=0;return;}
@@ -332,6 +350,11 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 - (void)setAnimationRenderPreset:(NSInteger)preset {
  _animationRenderPreset=woh_ios::animation_render::preset((int)preset);_failedRenderWidth=_failedRenderHeight=0;
  [self updateAnimationRenderSize];if(_queue)[self requestSceneDisplay];
+}
+- (void)setAnimationRenderLock:(BOOL)enabled {
+ if(!NSThread.isMainThread){dispatch_async(dispatch_get_main_queue(),^{[self setAnimationRenderLock:enabled];});return;}
+ if(_animationRenderLock==enabled)return;_animationRenderLock=enabled;[NSUserDefaults.standardUserDefaults setBool:enabled forKey:@"woh.animationRenderLock"];
+ if(_state)[self showState:_state];else{[self updateAnimationRenderSize];if(_queue)[self requestSceneDisplay];}
 }
 - (id<MTLRenderPipelineState>)pipeline:(id<MTLLibrary>)lib format:(MTLPixelFormat)format blending:(BOOL)blending error:(NSError **)error {
  MTLRenderPipelineDescriptor *d=[MTLRenderPipelineDescriptor new];d.vertexFunction=[lib newFunctionWithName:@"woh_vertex"];d.fragmentFunction=[lib newFunctionWithName:@"woh_fragment"];
@@ -1171,8 +1194,16 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
 }
 - (void)refreshImageLookahead {if(_state)[self updateWarm:_state];}
 - (void)showState:(NSDictionary *)state {
- NSInteger kind=0;if([S(state,@"scene") isEqual:@"play"]){if(D(state[@"transition"])||[S(state,@"waiting") isEqual:@"animation"])kind=2;else if([state[@"revealing"] boolValue])kind=1;}
- if(kind!=_dynamicKind||![S(_state,@"runtimeEpoch") isEqual:S(state,@"runtimeEpoch")])++_dynamicSegment;
+ BOOL sameRuntime=[S(_state,@"runtimeEpoch") isEqual:S(state,@"runtimeEpoch")];if(!sameRuntime)_lastAnimationActivityTime=0;
+ BOOL movie=D(state[@"movie"])!=nil,layerWave=NO,layerNoise=NO;ActiveLayerEffects(state,&layerWave,&layerNoise);
+ BOOL transition=D(state[@"transition"])!=nil,waitAnimation=[S(state,@"waiting") isEqual:@"animation"];
+ BOOL screenWave=D(state[@"screenWave"])!=nil,particles=HasActiveParticles(state[@"particles"]);
+ BOOL activity=woh_ios::animation_render::visualActivity(transition,waitAnimation,screenWave,particles,layerWave,layerNoise,_animationRenderLock);
+ NSInteger kind=0;if([S(state,@"scene") isEqual:@"play"]&&!movie){if(activity)kind=2;else if([state[@"revealing"] boolValue])kind=1;}
+ NSMutableArray<NSString *> *reasons=[NSMutableArray array];if(transition)[reasons addObject:@"transition"];if(waitAnimation)[reasons addObject:@"wait-animation"];if(_animationRenderLock){if(screenWave)[reasons addObject:@"screen-wave"];if(particles)[reasons addObject:@"particles"];if(layerWave)[reasons addObject:@"layer-wave"];if(layerNoise)[reasons addObject:@"layer-noise"];}
+ _animationActivityReason=movie?@"movie: AVPlayerLayer (separate)":(reasons.count?[reasons componentsJoinedByString:@"+"]:@"idle");
+ if(kind==2)_lastAnimationActivityTime=CACurrentMediaTime();
+ if(kind!=_dynamicKind||!sameRuntime)++_dynamicSegment;
  _dynamicKind=kind;if(_state!=state)_particleAckSent=nil;if(![S(state,@"scene") isEqual:@"title"]||![S(state,@"runtimeEpoch") isEqual:S(_state,@"runtimeEpoch")])_titleHoverActive=NO;NSArray *before=CursorIdentity(_state),*after=CursorIdentity(state);if(!after||![before isEqual:after])_cursorClock.reset();if(!ReadingModeAllowed(state)||!ReadingModeAllowed(_state)||![S(_state,@"runtimeEpoch") isEqual:S(state,@"runtimeEpoch")])_modeClock.reset();if(ReadingModeAllowed(state))_modeClock.setMode([state[@"automatic"] boolValue],[state[@"skipping"] boolValue]);_state=state;[self updateWarm:state];[self requestSceneDisplay];}
 - (void)setTitleMenuSuppressed:(BOOL)suppressed {
  if(_titleMenuSuppressed==suppressed)return;
@@ -1339,7 +1370,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  NSMutableArray<NSString *> *timings=[NSMutableArray array];
  auto time=[&](NSString *name,const woh_ios::render_timing::Timing& t){[timings addObject:[NSString stringWithFormat:@"%@: %.2f/%.2f ms (n=%llu, >16.7/>50 %llu/%llu)",name,t.avgMs(),t.peakMs(),(unsigned long long)t.count,(unsigned long long)t.over16,(unsigned long long)t.over50]];};
  time(@"drawable+pass",p.drawable);time(@"scene encode",p.scene);time(@"final pass",p.finalPass);time(@"CPU precommit",p.cpuEncode);time(@"commit call",p.commit);time(@"GPU execution",p.gpu);time(@"submit-to-GPU start",p.queue);time(@"submit-to-complete",p.submitToComplete);time(@"completion-to-main",p.callbackHop);time(@"animation GPU reduced",_reducedAnimationGPU);time(@"animation GPU ordinary",_nativeAnimationGPU);time(@"reveal GPU",_revealGPU);time(@"surface resize",_resizeTiming);
- NSString *animation=[NSString stringWithFormat:@"Animation render: preset %ld / active %lux%lu / reduced frames %lu / switches %lu / surface reuse %lu / surface allocations %lu / resize failures %lu / alternate sets %d / transition overlaps %lu / transition background hits %lu",(long)_animationRenderPreset,(unsigned long)_renderWidth,(unsigned long)_renderHeight,(unsigned long)_animationLowFrames,(unsigned long)_sizeSwitches,(unsigned long)_surfaceReuse,(unsigned long)_surfaceAllocations,(unsigned long)_sizeFailures,_alternateSurfaces.count==4?1:0,(unsigned long)_animationOverlaps,(unsigned long)_transitionBackgroundHits];
+ NSString *animation=[NSString stringWithFormat:@"Animation render: preset %ld / lock %@ / activity %@ / active %lux%lu / reduced frames %lu / switches %lu / surface reuse %lu / surface allocations %lu / resize failures %lu / alternate sets %d / transition overlaps %lu / transition background hits %lu",(long)_animationRenderPreset,_animationRenderLock?@"on":@"off",_animationActivityReason?:@"idle",(unsigned long)_renderWidth,(unsigned long)_renderHeight,(unsigned long)_animationLowFrames,(unsigned long)_sizeSwitches,(unsigned long)_surfaceReuse,(unsigned long)_surfaceAllocations,(unsigned long)_sizeFailures,_alternateSurfaces.count==4?1:0,(unsigned long)_animationOverlaps,(unsigned long)_transitionBackgroundHits];
  return [[NSString stringWithFormat:@"Dynamic pipeline cadence: %@\nPipeline timings avg/peak (all scene frames): %@\nPipeline counts: requests %llu / draw callbacks %llu / submits %llu / completions %llu / errors %llu / missing drawable %llu / dynamic clock skips %llu\nPipeline defer reasons: %@",[rates componentsJoinedByString:@" / "],[timings componentsJoinedByString:@" / "],(unsigned long long)p.requests,(unsigned long long)p.draws,(unsigned long long)p.submits,(unsigned long long)p.completed,(unsigned long long)p.errors,(unsigned long long)p.noDrawable,(unsigned long long)p.clockSkips,RenderReasons(_pipelineBlockReasons)] stringByAppendingFormat:@"\n%@",animation];
 }
 - (NSDictionary<NSString *,NSNumber *> *)takePerformanceSample {NSDictionary *sample=@{@"dynamicFPS":@(_dynamicCadence.fps()),@"dynamicIntervals":@(_dynamicCadence.intervals),@"warmRescuePercent":@(_imageTotals.warmRescuePercent()),@"warmRescueDemand":@(_imageTotals.warm+_imageTotals.cold),@"frames":@(_perfFrames),@"commands":@(_perfCommands),@"loadingImages":@(_warmBusy?1:0),@"failedImages":@(_failedImages.count),@"gpuFrames":@(_perfGPUFrames),@"gpuSeconds":@(_perfGPUSeconds),@"renderWidth":@(_renderWidth),@"renderHeight":@(_renderHeight),@"cacheHits":@(_cacheHits),@"cacheMisses":@(_cacheMisses),@"warmHits":@(_warmCacheHits),@"warmLoads":@(_warmLoads),@"warmBytes":@(_warmBytes),@"warmCandidates":@(_warmCandidateCount),@"warmAttempted":@(_warmAttemptCount),@"warmFailures":@(_warmFailures),@"warmOversize":@(_warmOversizeSkips)};_perfFrames=_perfGPUFrames=_perfCommands=0;_perfGPUSeconds=0;_cacheHits=_cacheMisses=_warmCacheHits=_warmLoads=_warmBytes=0;return sample;}
