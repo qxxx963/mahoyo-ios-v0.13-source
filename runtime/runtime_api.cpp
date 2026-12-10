@@ -343,6 +343,10 @@ struct Runtime final:mahoyo::vm::Host {
     PreloadState preloads;
     bool preloadsDirty=false;
     std::string cachedPreloads="[]";
+    // Derived advisory data, deliberately excluded from save state.
+    std::string lookaheadIdentity,lookaheadLanguage,cachedLookahead="[]";
+    uint32_t lookaheadPc=0;
+    uint64_t lookaheadEpoch=0;
     uint32_t randomState=1;
     mahoyo::particles::Overlays particleOverlays;
     std::string mode="title",paragraph,error,notice,result,wait;
@@ -2323,6 +2327,24 @@ struct Runtime final:mahoyo::vm::Host {
         return total>active?total-active:0;
     }
 #include "history_rewind.inc"
+    std::string imageLookaheadJson(bool historyPreview){
+        if(historyPreview||!machine||mode!="play"||wait!="input"||skipping||automatic||!error.empty())return "[]";
+        // Cache by immutable script identity + current PC and session/locale.
+        // Repeated reveal ticks must not repeatedly scan bytecode or inventory.
+        try{
+            const auto& identity=machine->moduleIdentity();const auto pc=machine->modulePc();const auto& language=languageAssets.current();
+            if(lookaheadIdentity==identity&&lookaheadPc==pc&&lookaheadEpoch==runtimeEpoch&&lookaheadLanguage==language)return cachedLookahead;
+            std::ostringstream out;out<<'[';bool first=true;
+            for(const auto& name:machine->upcomingImageNames()){
+                // Only resources known to the prepared dimensions inventory.
+                // No filesystem probes or image decoding in the VM scan.
+                if(!imageSizes.count(name))continue;
+                if(!first)out<<',';first=false;out<<quote(name);
+            }
+            out<<']';cachedLookahead=out.str();lookaheadIdentity=identity;lookaheadPc=pc;lookaheadEpoch=runtimeEpoch;lookaheadLanguage=language;
+            return cachedLookahead;
+        }catch(...){return "[]";} // advisory only; never fail the game snapshot
+    }
     std::string snapshot(bool historyPreview=false) {
 #ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
         if(!historyPreview)captureSceneCheckpoint();
@@ -2362,6 +2384,7 @@ struct Runtime final:mahoyo::vm::Host {
         s<<",\"canNextScene\":"<<(canNextScene()?"true":"false")<<",\"nextSceneActive\":"<<(nextSceneActive?"true":"false")<<",\"nextSceneRevision\":"<<quote(nextSceneRevision())<<",\"canPreviousScene\":"<<(canPreviousScene()?"true":"false")<<",\"sceneCheckpointCount\":"<<sceneHistory.size()<<",\"sceneCheckpointBytes\":"<<sceneHistory.bytes()<<",\"sceneCheckpointRevision\":"<<quote(std::to_string(sceneHistoryRevision));
 #endif
         s<<",\"choice\":"<<choiceJson()<<",\"screenWave\":"<<currentScreenWave<<",\"gallery\":"<<galleryJson()<<",\"musicRoom\":"<<musicJson()<<",\"archive\":"<<archiveJson()<<",\"modal\":"<<intermissionJson()<<",\"sharedGeneration\":"<<sharedState.generation<<",\"preloads\":"<<preloadJson()<<",\"seenImageCount\":"<<seenImages.size()<<",\"trophyCount\":"<<trophies.size()<<",\"platinumUnlocked\":"<<(trophies.size()==26?"true":"false")<<",\"edition\":"<<quote(languageAssets.edition())<<",\"language\":"<<quote(languageAssets.current())<<",\"textLine\":"<<textLine<<",\"module\":"<<quote(machine?machine->moduleName():"")<<",\"instructions\":"<<(machine?machine->instructionsExecuted():0)<<",\"sourceLine\":"<<(machine?machine->sourceLine():0)<<",\"modulePc\":"<<(machine?machine->modulePc():0)<<",\"historyCaptureId\":"<<quote(!historyCaptureIds.empty()?std::to_string(historyCaptureIds.back()):"0")<<",\"canReadSkip\":"<<(knownReadPoint()?"true":"false")<<",\"canReplayVoice\":"<<(!historyMeta.rows.empty()&&!historyMeta.rows.back().voices.empty()?"true":"false");
+        s<<",\"imageLookahead\":"<<imageLookaheadJson(historyPreview);
         s<<",\"readProgress\":{\"modules\":"<<readProgress.executed.entries().size()<<",\"markedBytes\":"<<readProgress.executed.markedBytes()<<",\"confirmed\":"<<readProgress.confirmed.size()<<",\"persistenceBlocked\":"<<(readProgressBlocked?"true":"false")<<'}';
         if(machine&&machine->executionBitmapEnabled()){const auto& b=machine->executionBitmap();s<<",\"executionBitmapDiagnostic\":{\"modules\":"<<b.entries().size()<<",\"markedBytes\":"<<b.markedBytes()<<",\"allocatedBytes\":"<<b.allocatedBytes()<<",\"pending\":"<<(machine->executionBitmapPending()?"true":"false")<<",\"dropped\":"<<machine->executionBitmapDropped()<<'}';}
         s<<'}';result=s.str();auto start=result.find("\"layers\":")+9,end=result.find(",\"text\":",start);presentedLayers=result.substr(start,end-start);start=end+8;end=result.find(",\"actions\":",start);presentedText=result.substr(start,end-start);presentedMovie=movieJson();presentedScene=mode;presentedModule=machine?machine->moduleName():"";presentedScreenWave=currentScreenWave;presentedParticles=currentParticles;return result;

@@ -100,6 +100,12 @@ jobs:
         run: |
           clang++ -std=c++17 -O2 ios/FrontendUpdatePolicyTests.cpp -o /tmp/woh-frontend-update
           /tmp/woh-frontend-update
+      - name: Verify GPU atlas and raster tile bounds
+        run: |
+          for test in GPUTextAtlas GlyphRaster; do
+            clang++ -std=c++17 -O2 "ios/${test}Tests.cpp" -o "/tmp/woh-${test}"
+            "/tmp/woh-${test}"
+          done
       - name: Verify native text parser and Ruby layout
         run: |
           clang++ -std=c++17 -O2 ios/NativeTextTests.cpp -o /tmp/woh-native-text

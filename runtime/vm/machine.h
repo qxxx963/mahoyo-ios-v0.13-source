@@ -56,6 +56,8 @@ public:
     const std::vector<int32_t>& stack() const { return stack_; }
     uint32_t pc() const { return pc_; }
     uint32_t modulePc() const;
+    // Advisory lexical scan: never executes instructions or modifies VM state.
+    std::vector<std::string> upcomingImageNames() const;
     bool sameExecutionPoint(const Machine& other) const;
     const std::string& moduleName() const;
     const std::string& moduleIdentity() const;

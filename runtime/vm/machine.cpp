@@ -1,6 +1,8 @@
 #include "machine.h"
 #include "arithmetic_jit.h"
 #include <algorithm>
+#include <array>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 #include <sstream>
@@ -120,6 +122,57 @@ int32_t Machine::pop() { if(stack_.empty()) throw Error("VM evaluation stack und
 int32_t Machine::peek(size_t depth) const { if(depth>=stack_.size()) throw Error("VM peek underflow"); return stack_[stack_.size()-1-depth]; }
 uint32_t Machine::readOperand() { auto v=word(arena_,pc_); pc_+=4; if(pc_>modules_.at(currentModule_).end) throw Error("Operand outside current module"); if(captureOperands_)operandBytes_+=4; return v; }
 uint32_t Machine::modulePc() const { return modules_.empty()?0:pc_-modules_.at(currentModule_).code; }
+// Only recognize directly encoded constant image calls. Do not follow branches,
+// execute scripts, resolve variables, or guess inherited clone variants.
+std::vector<std::string> Machine::upcomingImageNames() const {
+    std::vector<std::string> out;
+    if(modules_.empty()||currentModule_>=modules_.size()||flow_!=Flow::Yield)return out;
+    const auto& m=modules_[currentModule_];
+    if(pc_<m.code||pc_>=m.end||m.end>arena_.size())return out;
+    struct Literal {uint32_t op=0,value=0;};
+    std::array<Literal,18> args{};size_t count=0;
+    const auto imageName=[&](uint32_t offset)->std::string {
+        if(offset>=m.end-m.code)return {};
+        size_t pos=size_t(m.code)+offset;std::string name;
+        while(pos<m.end&&name.size()<128){
+            unsigned char c=arena_[pos++];
+            if(!c)return name;
+            if(c>='A'&&c<='Z')c+=('a'-'A');
+            if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='_'||c=='-'||c=='.'))return {};
+            name.push_back(char(c));
+        }
+        return {};
+    };
+    uint32_t at=pc_;
+    for(unsigned instructions=0;instructions<768&&m.end-at>=4&&at-pc_<16384&&out.size()<8;++instructions){
+        const auto op=word(arena_,at);unsigned words=1;
+        if(op<=3||op==8||op==9||op==10||op==0x19)words=2;
+        else if(op==0x7b)words=4;else if(op==0x7f)words=3;
+        if(op>0xffff||m.end-at<words*4)break;
+        // No linear continuation after an unconditional jump, return or module switch.
+        if(op==0x18||op==0x1b||op==0xf0||op==0xf3||op==0xf4)break;
+        if(op==0||op==1||op==3){
+            if(count==args.size()){std::move(args.begin()+1,args.end(),args.begin());--count;}
+            args[count++]={op,word(arena_,at+4)};
+        }else{
+            if((op==0x240||op==0x242)&&count==args.size()&&args[7].op==0&&args[8].op==0&&args[17].op==0&&args[17].value<64&&(args[16].op==1||args[16].op==3)){
+                const auto x=args[8].value,y=args[7].value;
+                auto name=imageName(args[16].value);
+                if(x<=9999&&y<=9999&&!name.empty()&&name.front()!='.'&&name.find("..") == std::string::npos&&name!="black"&&name!="white"){
+                    auto dot=name.rfind('.');if(dot==std::string::npos){name+=".mzp";dot=name.size()-4;}
+                    const auto ext=name.substr(dot);
+                    if(ext==".mzp"||ext==".cbg"){
+                        if(x||y){char suffix[32];std::snprintf(suffix,sizeof(suffix),"_%02u_%02u",unsigned(x),unsigned(y));name.insert(dot,suffix);}
+                        if(std::find(out.begin(),out.end(),name)==out.end())out.push_back(std::move(name));
+                    }
+                }
+            }
+            count=0;
+        }
+        at+=words*4;
+    }
+    return out;
+}
 const std::string& Machine::moduleName() const { static const std::string empty; return modules_.empty()?empty:modules_.at(currentModule_).name; }
 void Machine::jump(uint32_t address) {
     const auto& m=modules_.at(currentModule_);

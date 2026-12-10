@@ -18,6 +18,7 @@
 - (void)setWarmImageLimitMiB:(NSUInteger)limitMiB;
 - (NSUInteger)warmCacheBudgetMiB;
 - (void)setWarmCacheBudgetMiB:(NSUInteger)budgetMiB;
+- (void)refreshImageLookahead;
 // Hide the six native title-menu layers while the iOS extra-menu overlay is active.
 - (void)setTitleMenuSuppressed:(BOOL)suppressed;
 - (void)refreshFont;

@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
+#include <cstring>
 #include <vector>
 namespace woh_ios::gpu_text {
 struct Rect { double x=0,y=0,w=0,h=0; };
@@ -12,5 +14,21 @@ inline double revealAlpha(int visible,int start,int next8){return visible>start?
 // A translucent group must be composited together if its ink overlaps. Fall
 // back to CoreGraphics rather than changing the original blend semantics.
 inline bool spanSafe(const std::vector<Rect>& ink,Rect next,double alpha){if(alpha>=1)return true;for(auto r:ink)if(overlaps(r,next))return false;return true;}
+// Bounded RGBA tiles keep the existing one-pixel transparent sampling guard.
+enum class InkStatus { empty, valid, clipped };
+struct InkBounds { InkStatus status; int x=0,y=0,w=0,h=0; };
+inline InkBounds scanTileInk(const uint8_t* rgba,int w,int h){
+ if(!rgba||w<=0||h<=0||w>2048||h>2048)return {InkStatus::clipped};
+ int l=w,t=h,r=-1,b=-1;
+ for(int y=0;y<h;++y)for(int x=0;x<w;++x)if(rgba[(size_t(y)*w+x)*4+3]){l=std::min(l,x);t=std::min(t,y);r=std::max(r,x);b=std::max(b,y);}
+ if(r<0)return {InkStatus::empty};
+ if(l<1||t<1||r>=w-1||b>=h-1)return {InkStatus::clipped};
+ return {InkStatus::valid,l,t,r-l+1,b-t+1};
+}
+inline bool copyTileRGBA(uint8_t* dst,int dw,int dh,int x,int y,const uint8_t* src,int w,int h){
+ if(!dst||!src||dw<=0||dh<=0||dw>2048||dh>2048||w<=0||h<=0||w>dw||h>dh||x<0||y<0||x>dw-w||y>dh-h)return false;
+ for(int row=0;row<h;++row)std::memcpy(dst+(size_t(y+row)*dw+x)*4,src+size_t(row)*w*4,size_t(w)*4);
+ return true;
+}
 struct Packer {int x=0,y=0,row=0; static constexpr int side=2048; bool add(int w,int h,int& ox,int& oy){if(w<=0||h<=0||w>side||h>side)return false;if(x+w>side){y+=row;x=0;row=0;}if(y+h>side)return false;ox=x;oy=y;x+=w;row=std::max(row,h);return true;}int height()const{return y+row;}};
 }

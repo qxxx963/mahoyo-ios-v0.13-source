@@ -22,6 +22,7 @@ namespace woh_ios { class PackedAssets; }
 - (void)setBitmapAssets:(const std::shared_ptr<woh_ios::PackedAssets>&)assets translatedOrUnknown:(BOOL)translated;
 #endif
 - (void)clear;
+- (NSString *)rasterCacheDiagnostic;
 - (WOHTextAtlasPage *)buildGPUAtlas:(NSDictionary *)item language:(NSString *)language textEdge:(BOOL)textEdge;
 - (void)draw:(NSArray *)items language:(NSString *)language context:(CGContextRef)context textEdge:(BOOL)textEdge separateCursor:(BOOL)separateCursor cursorRect:(CGRect *)cursorRect cursorAlpha:(CGFloat *)cursorAlpha;
 @end

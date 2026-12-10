@@ -118,15 +118,25 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
 @end
 @implementation WOHTextAtlasPage
 @end
+// Cache immutable raster tiles, keyed by the full style and exact tile-local
+// positions. No quantization of the glyph's subpixel phase is performed.
+@interface WOHGlyphRaster : NSObject
+@property(nonatomic,strong) NSData *pixels;
+@property(nonatomic) CGRect ink;
+@end
+@implementation WOHGlyphRaster
+@end
 @implementation WOHNativeTextRenderer {
  NSCache<NSArray *,WOHTextLayout *> *_layouts;
  NSCache<NSArray *,WOHTextLinePair *> *_lines;
+ NSCache<NSArray *,WOHGlyphRaster *> *_rasterTiles;
+ NSUInteger _rasterHits,_rasterBuilds,_rasterReused;
  std::unique_ptr<woh_ios::bitmap_font::Store> _bitmap;
  NSCache<NSNumber *,WOHBitmapGlyph *> *_glyphMasks;
  BOOL _translatedOrUnknown;
 }
-- (instancetype)init {if((self=[super init])){_lines=[NSCache new];_lines.countLimit=4096;_lines.totalCostLimit=8*1024*1024;_layouts=[NSCache new];_layouts.countLimit=6;_layouts.totalCostLimit=4*1024*1024;_glyphMasks=[NSCache new];_glyphMasks.countLimit=1024;_glyphMasks.totalCostLimit=12*1024*1024;_translatedOrUnknown=YES;}return self;}
-- (void)clear {[_lines removeAllObjects];[_layouts removeAllObjects];[_glyphMasks removeAllObjects];if(_bitmap)_bitmap->clearPages();}
+- (instancetype)init {if((self=[super init])){_rasterTiles=[NSCache new];_rasterTiles.totalCostLimit=24*1024*1024;_rasterTiles.countLimit=1024;_lines=[NSCache new];_lines.countLimit=4096;_lines.totalCostLimit=8*1024*1024;_layouts=[NSCache new];_layouts.countLimit=6;_layouts.totalCostLimit=4*1024*1024;_glyphMasks=[NSCache new];_glyphMasks.countLimit=1024;_glyphMasks.totalCostLimit=12*1024*1024;_translatedOrUnknown=YES;}return self;}
+- (void)clear {[_rasterTiles removeAllObjects];_rasterHits=_rasterBuilds=_rasterReused=0;[_lines removeAllObjects];[_layouts removeAllObjects];[_glyphMasks removeAllObjects];if(_bitmap)_bitmap->clearPages();}
 - (void)setBitmapAssets:(const std::shared_ptr<woh_ios::PackedAssets>&)assets translatedOrUnknown:(BOOL)translated {
  [self clear];_bitmap.reset();_translatedOrUnknown=translated;
  if(assets)_bitmap=std::make_unique<woh_ios::bitmap_font::Store>([assets](const std::string& name){return assets->read(name,16*1024*1024);});
@@ -139,9 +149,79 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
  CGFloat bw=woh_ios::bitmap_font::drawWidth(glyph->width,glyph->height,font);CGRect r=CGRectMake(g.x+(g.width-bw)/2,g.baseline-font*.85,bw,font);
  if(edge)PaintGlyph(ctx,glyph->edgeMask,r,edge);PaintGlyph(ctx,glyph->fillMask,r,fill);return YES;
 }
-// Rasterize only once per page; the ordinary CoreText renderer remains the
+- (NSString *)rasterCacheDiagnostic {return [NSString stringWithFormat:@"Glyph tiles: raster builds %lu / cache hits %lu / same-page reused %lu / budget 24 MiB",(unsigned long)_rasterBuilds,(unsigned long)_rasterHits,(unsigned long)_rasterReused];}
+// Rasterize only once per unique tile; the ordinary CoreText renderer remains the
 // authority for unsupported clusters, multi-character ruby and unusual layouts.
-- (WOHTextAtlasPage *)buildGPUAtlas:(NSDictionary *)d language:(NSString *)language textEdge:(BOOL)textEdge {
+- (WOHTextAtlasPage *)buildCachedGPUAtlas:(NSDictionary *)d language:(NSString *)language textEdge:(BOOL)textEdge {
+ if(!ValidLanguage(language))language=@"zh-Hans";
+ if([NSUserDefaults.standardUserDefaults boolForKey:@"woh.experimentalBitmapFont"])return nil;
+ NSString *text=[d[@"text"] isKindOfClass:NSString.class]?d[@"text"]:@"";
+ CGFloat font=std::clamp(Number(d,@"fontSize",52),12.,512.),w=std::clamp(Number(d,@"w",1320),1.,7680.),x=Number(d,@"x",300),y=Number(d,@"y",120);
+ if(!text.length||text.length>2048||font>96||fabs(x)>7680||fabs(y)>4320)return nil;
+ NSArray *key=@[text,language,@(font),@(w),@(FontRevision)];WOHTextLayout *p=[_layouts objectForKey:key];
+ if(!p){p=[[WOHTextLayout alloc]initWithText:text language:language font:font width:w];[_layouts setObject:p forKey:key cost:text.length*128];}
+ const auto& lay=p->value;if(lay.glyphs.empty()||lay.glyphs.size()>384)return nil;
+ woh_ios::gpu_text::Packer pack;
+ NSMutableArray<WOHTextAtlasGlyph *> *records=[NSMutableArray array];
+ NSMutableArray<NSArray *> *tileKeys=[NSMutableArray array];
+ NSMutableDictionary<NSArray *,NSValue *> *slots=[NSMutableDictionary dictionary];
+ UIColor *fallback=ItemColor(d[@"color"]);
+ const CGFloat pad=ceil(font*.25)+5;
+ for(const auto& g:lay.glyphs){
+  if(g.characters!=1||g.token.base.size()!=1)return nil;
+  char16_t ch=g.token.base[0];
+  // Conservative simple BMP scripts only. Complex shaping stays on CoreText.
+  if(!((ch>=0x20&&ch<=0x7e)||(ch>=0x2000&&ch<=0x206f&&ch!=0x200d)||(ch>=0x3000&&ch<=0x30ff&&ch!=0x3099&&ch!=0x309a)||(ch>=0x3400&&ch<=0x9fff)||(ch>=0xff01&&ch<=0xff60)))return nil;
+  int face=g.token.italic?1:0;BOOL ruby=!g.token.reading.value.empty();
+  if(ruby&&(g.token.reading.value.size()>32||fabs((double)g.rubyX)>10000||fabs((double)g.rubyY)>10000))return nil;
+  CGFloat rw=ruby?Measure(g.token.reading.value,p->faces[2+face],language):0;
+  CGFloat left=floor(x+std::min((CGFloat)g.x,ruby?(CGFloat)g.rubyX:(CGFloat)g.x)-pad),right=ceil(x+std::max((CGFloat)(g.x+g.width),ruby?(CGFloat)g.rubyX+rw:(CGFloat)(g.x+g.width))+pad);
+  CGFloat top=floor(y-font*.2+std::min(g.baseline-font*1.4,ruby?g.rubyY-font*.9:g.baseline-font*1.4)-pad),bottom=ceil(y-font*.2+std::max(g.baseline+font*.5,ruby?g.rubyY+font*.4:g.baseline+font*.5)+pad);
+  if(!std::isfinite(left)||!std::isfinite(right)||!std::isfinite(top)||!std::isfinite(bottom)||right-left>2048||bottom-top>2048||right<=left||bottom<=top)return nil;
+  int tw=(int)(right-left),th=(int)(bottom-top);
+  UIColor *fill=g.token.color<0?[fallback colorWithAlphaComponent:1]:Ink((uint32_t)g.token.color);UIColor *edge=textEdge?Ink(g.token.shadow):nil;
+  // Integer atlas translations do not change pixel phase. Include the exact
+  // local baseline, optional ruby origin, dimensions, font and resolved inks.
+  CGFloat bx=x-left+g.x,by=y-font*.2-top+g.baseline;
+  CGFloat rx=ruby?x-left+g.rubyX:0,ry=ruby?y-font*.2-top+g.rubyY:0;
+  NSArray *tileKey=@[NS(g.token.base),NS(g.token.reading.value),language,@(FontRevision),@(font),@(face),(__bridge id)p->faces[face],(__bridge id)p->faces[2+face],fill,(id)edge?:NSNull.null,@(tw),@(th),@(bx),@(by),@(rx),@(ry)];
+  NSValue *slot=slots[tileKey];CGRect source;
+  if(slot){source=slot.CGRectValue;++_rasterReused;}
+  else {int ax=0,ay=0;if(!pack.add(tw,th,ax,ay))return nil;source=CGRectMake(ax,ay,tw,th);slots[tileKey]=[NSValue valueWithCGRect:source];}
+  WOHTextAtlasGlyph *rec=[WOHTextAtlasGlyph new];rec.destination=CGRectMake(left,top,tw,th);rec.source=source;rec.start=g.start;rec.baseline=g.baseline;rec.advanceEnd=g.x+g.width;[records addObject:rec];[tileKeys addObject:tileKey];
+ }
+ const NSUInteger aw=woh_ios::gpu_text::Packer::side,ah=pack.height();if(!ah)return nil;
+ NSMutableData *pixels=[NSMutableData dataWithLength:aw*ah*4];if(!pixels)return nil;
+ NSMutableDictionary<NSArray *,WOHGlyphRaster *> *pageTiles=[NSMutableDictionary dictionary];
+ for(NSUInteger i=0;i<records.count;++i){const auto& g=lay.glyphs[i];WOHTextAtlasGlyph *rec=records[i];CGRect dst=rec.destination,src=rec.source;
+  NSArray *tileKey=tileKeys[i];int tw=(int)src.size.width,th=(int)src.size.height;
+  WOHGlyphRaster *tile=pageTiles[tileKey];
+  if(!tile){
+   tile=[_rasterTiles objectForKey:tileKey];
+   if(tile)++_rasterHits;
+   else {
+    NSMutableData *rgba=[NSMutableData dataWithLength:(NSUInteger)tw*th*4];if(!rgba)return nil;
+    CGColorSpaceRef rgb=CGColorSpaceCreateDeviceRGB();CGContextRef ctx=rgb?CGBitmapContextCreate(rgba.mutableBytes,tw,th,8,tw*4,rgb,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big):NULL;if(rgb)CGColorSpaceRelease(rgb);if(!ctx)return nil;
+    struct ReleaseContext {CGContextRef c;~ReleaseContext(){CGContextRelease(c);}} guard{ctx};
+    CGContextTranslateCTM(ctx,0,th);CGContextScaleCTM(ctx,1,-1);CGContextSetLineJoin(ctx,kCGLineJoinRound);CGContextSetTextMatrix(ctx,CGAffineTransformMakeScale(1,-1));
+    UIColor *fill=g.token.color<0?[fallback colorWithAlphaComponent:1]:Ink((uint32_t)g.token.color);UIColor *edge=textEdge?Ink(g.token.shadow):nil;int face=g.token.italic?1:0;
+    Draw(_lines,g.token.base,p->faces[face],language,fill,edge,ctx,x-dst.origin.x+g.x,y-font*.2-dst.origin.y+g.baseline);
+    if(!g.token.reading.value.empty())Draw(_lines,g.token.reading.value,p->faces[2+face],language,fill,edge,ctx,x-dst.origin.x+g.rubyX,y-font*.2-dst.origin.y+g.rubyY);
+    CGContextFlush(ctx);
+    auto bounds=woh_ios::gpu_text::scanTileInk((const uint8_t *)rgba.bytes,tw,th);if(bounds.status==woh_ios::gpu_text::InkStatus::clipped)return nil;
+    tile=[WOHGlyphRaster new];tile.pixels=rgba;tile.ink=bounds.status==woh_ios::gpu_text::InkStatus::empty?CGRectZero:CGRectMake(bounds.x,bounds.y,bounds.w,bounds.h);
+    [_rasterTiles setObject:tile forKey:tileKey cost:rgba.length+512];++_rasterBuilds;
+   }
+   if(tile.pixels.length!=(NSUInteger)tw*th*4||!woh_ios::gpu_text::copyTileRGBA((uint8_t *)pixels.mutableBytes,(int)aw,(int)ah,(int)src.origin.x,(int)src.origin.y,(const uint8_t *)tile.pixels.bytes,tw,th))return nil;
+   pageTiles[tileKey]=tile;
+  }
+  CGRect ink=tile.ink;if(CGRectIsEmpty(ink)){rec.ink=CGRectZero;continue;}
+  rec.ink=CGRectOffset(ink,dst.origin.x,dst.origin.y);CGRect padded=CGRectInset(ink,-1,-1);
+  rec.destination=CGRectOffset(padded,dst.origin.x,dst.origin.y);rec.source=CGRectOffset(padded,src.origin.x,src.origin.y);
+ }
+ WOHTextAtlasPage *page=[WOHTextAtlasPage new];page.pixels=pixels;page.width=aw;page.height=ah;page.glyphs=records;page.characters=lay.characters;page.font=font;page.leftEdge=lay.leftEdge;page.rightEdge=lay.rightEdge;page.rubyTop=lay.rubyTop;return page;
+}
+- (WOHTextAtlasPage *)buildLegacyGPUAtlas:(NSDictionary *)d language:(NSString *)language textEdge:(BOOL)textEdge {
  if(!ValidLanguage(language))language=@"zh-Hans";
  if([NSUserDefaults.standardUserDefaults boolForKey:@"woh.experimentalBitmapFont"])return nil;
  NSString *text=[d[@"text"] isKindOfClass:NSString.class]?d[@"text"]:@"";
@@ -191,6 +271,11 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
   rec.destination=CGRectMake(dst.origin.x+l,dst.origin.y+t,rr-l+1,b-t+1);rec.source=CGRectMake(sx+l,sy+t,rr-l+1,b-t+1);
  }
  WOHTextAtlasPage *page=[WOHTextAtlasPage new];page.pixels=pixels;page.width=aw;page.height=ah;page.glyphs=records;page.characters=lay.characters;page.font=font;page.leftEdge=lay.leftEdge;page.rightEdge=lay.rightEdge;page.rubyTop=lay.rubyTop;return page;
+}
+// Preserve the Build 403 atlas builder for A/B tests and raster failures.
+- (WOHTextAtlasPage *)buildGPUAtlas:(NSDictionary *)item language:(NSString *)language textEdge:(BOOL)textEdge {
+ if(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableGlyphRasterCache"]){WOHTextAtlasPage *page=[self buildCachedGPUAtlas:item language:language textEdge:textEdge];if(page)return page;}
+ return [self buildLegacyGPUAtlas:item language:language textEdge:textEdge];
 }
 - (void)draw:(NSArray *)items language:(NSString *)language context:(CGContextRef)ctx textEdge:(BOOL)textEdge separateCursor:(BOOL)separateCursor cursorRect:(CGRect *)cursorRect cursorAlpha:(CGFloat *)cursorAlpha {
  if(cursorRect)*cursorRect=CGRectZero;if(cursorAlpha)*cursorAlpha=0;
