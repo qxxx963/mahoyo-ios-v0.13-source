@@ -959,7 +959,8 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  // Explicit engine hints have priority. Lexical lookahead is optional and
  // only contributes unused slots in the existing bounded candidate list.
  NSMutableArray<NSString *> *lookahead=[NSMutableArray array];
- if(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableImageLookahead"]&&[S(state,@"scene") isEqual:@"play"]&&[S(state,@"waiting") isEqual:@"input"]){
+ NSString *lookaheadWait=S(state,@"waiting");BOOL safeLookaheadWait=[lookaheadWait isEqual:@"input"]||[lookaheadWait isEqual:@"frame"];
+ if(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableImageLookahead"]&&[S(state,@"scene") isEqual:@"play"]&&safeLookaheadWait){
   for(id raw in A(state[@"imageLookahead"])){if(keys.count>=woh_ios::warmMaxImages||lookahead.count>=8)break;if(![raw isKindOfClass:NSString.class])continue;NSString *name=raw;if(!woh_ios::validWarmName(name.UTF8String))continue;name=[self localized:name.lowercaseString language:language];if(!name.length||[keys containsObject:name])continue;[keys addObject:name];[lookahead addObject:name];}
  }
  _lookaheadNames=[lookahead copy];

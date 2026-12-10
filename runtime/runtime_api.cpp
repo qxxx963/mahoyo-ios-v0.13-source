@@ -2331,10 +2331,15 @@ struct Runtime final:mahoyo::vm::Host {
     }
 #include "history_rewind.inc"
     std::string imageLookaheadJson(bool historyPreview){
-        if(historyPreview||!machine||mode!="play"||wait!="input"||skipping||automatic||!error.empty()){
+        // Manual input and a yielded frame wait are safe advisory scan windows.
+        // In particular, frame waits occur while the renderer is presenting a
+        // prepared scene; the VM is yielded with PC already at the next opcode,
+        // so scanning here can warm upcoming assets before the next transition.
+        const bool safeLookaheadWait=wait=="input"||wait=="frame";
+        if(historyPreview||!machine||mode!="play"||!safeLookaheadWait||skipping||automatic||!error.empty()){
             lookaheadScanned=lookaheadImageOpcodes=lookaheadMalformed=lookaheadControlFlow=0;
             lookaheadRecognized=lookaheadInventoryMisses=lookaheadAccepted=0;
-            lookaheadStopReason=historyPreview?"history-preview":"not-manual-input";
+            lookaheadStopReason=historyPreview?"history-preview":!machine?"no-machine":mode!="play"?"not-play-scene":!safeLookaheadWait?"not-safe-wait":(skipping||automatic)?"auto-or-skip":"runtime-error";
             return "[]";
         }
         // Cache by immutable script identity + current PC and session/locale.
