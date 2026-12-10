@@ -65,10 +65,24 @@ static CTLineRef Line(View s, CTFontRef face,NSString *language,UIColor *fill,UI
  NSAttributedString *a=[[NSAttributedString alloc]initWithString:NS(s) attributes:attrs];return CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)a);
 }
 static CGFloat Measure(View s,CTFontRef face,NSString *language){if(s.empty())return 0;CTLineRef line=Line(s,face,language,nil,nil);CGFloat w=CTLineGetTypographicBounds(line,NULL,NULL,NULL);CFRelease(line);return w;}
-static void Draw(View s,CTFontRef face,NSString *language,UIColor *fill,UIColor *outline,CGContextRef ctx,CGFloat x,CGFloat y){if(s.empty())return;CGContextSaveGState(ctx);CGContextSetBlendMode(ctx,kCGBlendModeNormal);
- // Match Android: stroke-only pass then an independent fill pass. Never rely on negative stroke width to fill.
- if(outline){CTLineRef edge=Line(s,face,language,outline,outline);CGContextSetTextPosition(ctx,x,y);CTLineDraw(edge,ctx);CFRelease(edge);}
- CGContextSetTextDrawingMode(ctx,kCGTextFill);CGContextSetFillColorWithColor(ctx,fill.CGColor);CTLineRef line=Line(s,face,language,fill,nil);CGContextSetTextPosition(ctx,x,y);CTLineDraw(line,ctx);CFRelease(line);CGContextRestoreGState(ctx);}
+// Reuse shaped CoreText runs across reveal/fade frames. The key includes the
+// actual font, language, text and both inks; opacity remains a context span.
+@interface WOHTextLinePair : NSObject {
+@public CTLineRef fillLine,edgeLine;
+}
+@end
+@implementation WOHTextLinePair
+- (void)dealloc {if(fillLine)CFRelease(fillLine);if(edgeLine)CFRelease(edgeLine);}
+@end
+static void Draw(NSCache<NSArray *,WOHTextLinePair *> *cache,View s,CTFontRef face,NSString *language,UIColor *fill,UIColor *outline,CGContextRef ctx,CGFloat x,CGFloat y){
+ if(s.empty())return;
+ NSArray *key=@[NS(s),(__bridge id)face,language,fill,(id)outline?:NSNull.null];
+ WOHTextLinePair *pair=[cache objectForKey:key];
+ if(!pair){pair=[WOHTextLinePair new];pair->fillLine=Line(s,face,language,fill,nil);if(outline)pair->edgeLine=Line(s,face,language,outline,outline);[cache setObject:pair forKey:key cost:512+s.size()*64];}
+ CGContextSaveGState(ctx);CGContextSetBlendMode(ctx,kCGBlendModeNormal);
+ if(pair->edgeLine){CGContextSetTextPosition(ctx,x,y);CTLineDraw(pair->edgeLine,ctx);}
+ CGContextSetTextDrawingMode(ctx,kCGTextFill);CGContextSetFillColorWithColor(ctx,fill.CGColor);CGContextSetTextPosition(ctx,x,y);CTLineDraw(pair->fillLine,ctx);CGContextRestoreGState(ctx);
+}
 @interface WOHTextLayout : NSObject {
 @public Layout value;
 @public CTFontRef faces[4];
@@ -101,12 +115,13 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
 }
 @implementation WOHNativeTextRenderer {
  NSCache<NSArray *,WOHTextLayout *> *_layouts;
+ NSCache<NSArray *,WOHTextLinePair *> *_lines;
  std::unique_ptr<woh_ios::bitmap_font::Store> _bitmap;
  NSCache<NSNumber *,WOHBitmapGlyph *> *_glyphMasks;
  BOOL _translatedOrUnknown;
 }
-- (instancetype)init {if((self=[super init])){_layouts=[NSCache new];_layouts.countLimit=6;_layouts.totalCostLimit=4*1024*1024;_glyphMasks=[NSCache new];_glyphMasks.countLimit=1024;_glyphMasks.totalCostLimit=12*1024*1024;_translatedOrUnknown=YES;}return self;}
-- (void)clear {[_layouts removeAllObjects];[_glyphMasks removeAllObjects];if(_bitmap)_bitmap->clearPages();}
+- (instancetype)init {if((self=[super init])){_lines=[NSCache new];_lines.countLimit=4096;_lines.totalCostLimit=8*1024*1024;_layouts=[NSCache new];_layouts.countLimit=6;_layouts.totalCostLimit=4*1024*1024;_glyphMasks=[NSCache new];_glyphMasks.countLimit=1024;_glyphMasks.totalCostLimit=12*1024*1024;_translatedOrUnknown=YES;}return self;}
+- (void)clear {[_lines removeAllObjects];[_layouts removeAllObjects];[_glyphMasks removeAllObjects];if(_bitmap)_bitmap->clearPages();}
 - (void)setBitmapAssets:(const std::shared_ptr<woh_ios::PackedAssets>&)assets translatedOrUnknown:(BOOL)translated {
  [self clear];_bitmap.reset();_translatedOrUnknown=translated;
  if(assets)_bitmap=std::make_unique<woh_ios::bitmap_font::Store>([assets](const std::string& name){return assets->read(name,16*1024*1024);});
@@ -143,8 +158,8 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
   auto readOpacity=[&](int start){if(start>=active)return 1.;for(id value in readFades){if(![value isKindOfClass:NSDictionary.class])continue;NSDictionary *r=value;if(start>=Number(r,@"from",-1)&&start<Number(r,@"to",-1))return std::clamp(Number(r,@"alpha8",readBase*255),0.,255.)/255.;}return readBase;};
   for(const auto& g:lay.glyphs){auto slice=revealSlice(visible,g.start,g.characters,count(g.token.reading.value),nextAlpha8);if(slice.solid+slice.partial<=0)break;last=&g;if(g.baseline-offset<-font||g.baseline-offset>h+font)continue;CGFloat a=alpha*readOpacity(g.start);UIColor *fill=g.token.color<0?[fallback colorWithAlphaComponent:1]:Ink((uint32_t)g.token.color);UIColor *edge=textEdge?Ink(g.token.shadow):nil;int face=g.token.italic?1:0;
    auto text=prefix(g.token.base,slice.solid);auto rubyText=prefix(g.token.reading.value,slice.rubySolid);
-   if(slice.solid){beginSpan(a);if(!bitmapEnabled||slice.solid!=g.characters||![self drawBitmap:text glyph:g locale:*bitmapLocale font:font context:ctx fill:fill edge:edge])Draw(text,p->faces[face],language,fill,edge,ctx,g.x,g.baseline);if(slice.rubySolid)Draw(rubyText,p->faces[2+face],language,fill,edge,ctx,g.rubyX,g.rubyY);}
-   if(slice.partial){beginSpan(a*slice.partialAlpha);auto next=scalarSlice(g.token.base,slice.solid,1);if(!bitmapEnabled||g.characters!=1||![self drawBitmap:next glyph:g locale:*bitmapLocale font:font context:ctx fill:fill edge:edge])Draw(next,p->faces[face],language,fill,edge,ctx,g.x+Measure(text,p->faces[face],language),g.baseline);if(slice.rubyPartial)Draw(scalarSlice(g.token.reading.value,slice.rubySolid,slice.rubyPartial),p->faces[2+face],language,fill,edge,ctx,g.rubyX+Measure(rubyText,p->faces[2+face],language),g.rubyY);}
+   if(slice.solid){beginSpan(a);if(!bitmapEnabled||slice.solid!=g.characters||![self drawBitmap:text glyph:g locale:*bitmapLocale font:font context:ctx fill:fill edge:edge])Draw(_lines,text,p->faces[face],language,fill,edge,ctx,g.x,g.baseline);if(slice.rubySolid)Draw(_lines,rubyText,p->faces[2+face],language,fill,edge,ctx,g.rubyX,g.rubyY);}
+   if(slice.partial){beginSpan(a*slice.partialAlpha);auto next=scalarSlice(g.token.base,slice.solid,1);if(!bitmapEnabled||g.characters!=1||![self drawBitmap:next glyph:g locale:*bitmapLocale font:font context:ctx fill:fill edge:edge])Draw(_lines,next,p->faces[face],language,fill,edge,ctx,g.x+Measure(text,p->faces[face],language),g.baseline);if(slice.rubyPartial)Draw(_lines,scalarSlice(g.token.reading.value,slice.rubySolid,slice.rubyPartial),p->faces[2+face],language,fill,edge,ctx,g.rubyX+Measure(rubyText,p->faces[2+face],language),g.rubyY);}
   }
   endSpan();
   if(cursor&&last&&visible>=lay.characters){CGFloat x=last->x+last->width-font*.12,y=last->baseline-font*.48,cw=font*.70*([d[@"cursorPage"] boolValue]?60./45.:1.),ch=font*.70;
