@@ -228,6 +228,12 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(mahoyo_ios_render_timing_tests ios/RenderTimingPolicyTests.cpp)
+    target_compile_features(mahoyo_ios_render_timing_tests PRIVATE cxx_std_17)
+    add_test(NAME mahoyo_ios_render_timing_tests COMMAND mahoyo_ios_render_timing_tests)
+endif()
+
+if(BUILD_TESTING)
     add_executable(mahoyo_ios_performance_hud_tests ios/PerformanceHUDPolicyTests.cpp)
     target_compile_features(mahoyo_ios_performance_hud_tests PRIVATE cxx_std_17)
     add_test(NAME mahoyo_ios_performance_hud_tests COMMAND mahoyo_ios_performance_hud_tests)

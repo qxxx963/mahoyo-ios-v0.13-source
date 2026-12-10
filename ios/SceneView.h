@@ -37,6 +37,10 @@
 - (void)retryFailedImages;
 - (NSString *)imageLoadDiagnostic;
 - (NSString *)sessionPerformanceDiagnostic;
+- (NSString *)pipelineTimingDiagnostic;
+- (void)recordDisplayCallbackAt:(CFTimeInterval)time;
+- (void)recordRuntimeTickAt:(CFTimeInterval)time;
+- (void)recordRuntimeClockSkip;
 - (NSString *)textPerformanceDiagnostic;
 - (void)refreshTextCursorAtTime:(CFTimeInterval)time;
 - (void)suspendTextCursor;

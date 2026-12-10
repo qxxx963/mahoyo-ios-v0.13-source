@@ -1,3 +1,4 @@
+#include "RenderTimingPolicy.h"
 #include "FrontendUpdatePolicy.h"
 #import <UIKit/UIKit.h>
 #include "vm/arithmetic_jit.h"
@@ -581,7 +582,7 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
  for(NSUInteger i=0;i<names.count;++i){const auto &t=_uiStages[i];[parts addObject:[NSString stringWithFormat:@"%@: %.2f/%.2f ms (%llu/%llu)",names[i],t.average(),t.peak,(unsigned long long)t.over16,(unsigned long long)t.over50]];}
  return [NSString stringWithFormat:@"Frontend stages avg/peak (>=16.67/>=50ms counts): %@\nFrontend slow updates: %llu / %llu; peak snapshot: %@",[parts componentsJoinedByString:@" / "],(unsigned long long)_uiDuration.over16,(unsigned long long)_uiDuration.over50,_uiPeakSnapshot?:@"—"];
 }
-- (NSString *)toolsDiagnosticText {NSUserDefaults *d=NSUserDefaults.standardUserDefaults;NSDictionary *r=WOHInputModel(_state);return [NSString stringWithFormat:@"Build %@\nScene: %@ / wait: %@ / module: %@ / PC: %@ / line: %@ / textLine: %@ / version: %@\nInput: %@\nCurrent error: %@\nLast blocked advance: %@\nRuntime: %@\nRender: %@\nAssets: %@\nImage loading: %@\n%@\n%@\n%@\nFrontend updates: %lu / avg %.2f ms / peak %.2f ms / skipped choice %lu history %lu\n%@\n%@\nImport: %@\nJIT: %s\nRuntime peak since HUD enabled: %@\n%@",[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"427",_state[@"scene"],_state[@"waiting"],_state[@"module"],_state[@"modulePc"],_state[@"sourceLine"],_state[@"textLine"],_state[@"version"],r,_state[@"error"],_lastBlockedAdvance?:@"",[d stringForKey:@"woh.lastRuntimeDiagnostic"]?:@"",[d stringForKey:@"woh.lastRenderDiagnostic"]?:@"",[d stringForKey:@"woh.lastAssetDiagnostic"]?:@"",[_scene imageLoadDiagnostic],[_scene sessionPerformanceDiagnostic],[_scene textPerformanceDiagnostic],[_runtime performanceDiagnostic],(unsigned long)_uiUpdates,_uiTotalMs/(_uiUpdates?double(_uiUpdates):1.),_uiPeakMs,(unsigned long)_choiceCleanSkips,(unsigned long)_historyCleanSkips,[self frontendTimingDiagnostic],[_media performanceDiagnostic], [d stringForKey:@"woh.lastImportDiagnostic"]?:@"",mahoyo::vm::jit::status(),_perfPeakCommand?:@"—",_perfHUD.text?:@""];}
+- (NSString *)toolsDiagnosticText {NSUserDefaults *d=NSUserDefaults.standardUserDefaults;NSDictionary *r=WOHInputModel(_state);return [NSString stringWithFormat:@"Build %@\nScene: %@ / wait: %@ / module: %@ / PC: %@ / line: %@ / textLine: %@ / version: %@\nInput: %@\nCurrent error: %@\nLast blocked advance: %@\nRuntime: %@\nRender: %@\nAssets: %@\nImage loading: %@\n%@\n%@\n%@\nFrontend updates: %lu / avg %.2f ms / peak %.2f ms / skipped choice %lu history %lu\n%@\n%@\nImport: %@\nJIT: %s\nRuntime peak since HUD enabled: %@\n%@",[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"429",_state[@"scene"],_state[@"waiting"],_state[@"module"],_state[@"modulePc"],_state[@"sourceLine"],_state[@"textLine"],_state[@"version"],r,_state[@"error"],_lastBlockedAdvance?:@"",[d stringForKey:@"woh.lastRuntimeDiagnostic"]?:@"",[d stringForKey:@"woh.lastRenderDiagnostic"]?:@"",[d stringForKey:@"woh.lastAssetDiagnostic"]?:@"",[_scene imageLoadDiagnostic],[[_scene sessionPerformanceDiagnostic] stringByAppendingFormat:@"\nDisplayLink requested: %ld Hz (screen maximum %ld Hz)\n%@",(long)_clock.preferredFramesPerSecond,(long)UIScreen.mainScreen.maximumFramesPerSecond,[_scene pipelineTimingDiagnostic]],[_scene textPerformanceDiagnostic],[_runtime performanceDiagnostic],(unsigned long)_uiUpdates,_uiTotalMs/(_uiUpdates?double(_uiUpdates):1.),_uiPeakMs,(unsigned long)_choiceCleanSkips,(unsigned long)_historyCleanSkips,[self frontendTimingDiagnostic],[_media performanceDiagnostic], [d stringForKey:@"woh.lastImportDiagnostic"]?:@"",mahoyo::vm::jit::status(),_perfPeakCommand?:@"—",_perfHUD.text?:@""];}
 // Write a snapshot before presenting the system share sheet; the temporary URL
 // remains valid until the selected activity completes or the user cancels.
 - (void)showDiagnosticExportError:(NSString *)message {
@@ -598,7 +599,7 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
  formatter.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];
  formatter.dateFormat=@"yyyyMMdd-HHmmss-SSS'Z'";
  NSString *stamp=[formatter stringFromDate:[NSDate date]];
- NSString *build=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"427";
+ NSString *build=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"429";
  NSString *name=[NSString stringWithFormat:@"Mahoyo-Build%@-diagnostic-%@.txt",build,stamp];
  NSFileManager *fm=NSFileManager.defaultManager;
  NSURL *directory=[fm.temporaryDirectory URLByAppendingPathComponent:[NSString stringWithFormat:@"woh-diagnostic-%@",[NSUUID UUID].UUIDString] isDirectory:YES];
@@ -636,7 +637,7 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
   return;
  }
  if(self.presentedViewController)return;
- NSString *build=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"427";
+ NSString *build=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"429";
  [self exportDiagnosticText:[NSString stringWithFormat:@"Build %@\n%@",build,detail] sourceView:self.view];
 }
 
@@ -1127,7 +1128,7 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
     if(startupIssue.length){NSError *issue=[NSError errorWithDomain:@"MahoyoRuntime" code:3 userInfo:@{NSLocalizedDescriptionKey:startupIssue}];[self showStartupError:@"游戏核心报告错误" error:issue];return;}
     if([NSUserDefaults.standardUserDefaults boolForKey:@"woh.storyUnlock"])[self send:@"storyUnlock" payload:@"1"];
     [self applySettings];
-    if(!_clock){_clock=[CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];[_clock addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(suspend) name:UIApplicationWillResignActiveNotification object:nil];[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(resumeGame) name:UIApplicationDidBecomeActiveNotification object:nil];}}
+    if(!_clock){_clock=[CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];_clock.preferredFramesPerSecond=woh_ios::render_timing::preferredHz((int)UIScreen.mainScreen.maximumFramesPerSecond);[_clock addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(suspend) name:UIApplicationWillResignActiveNotification object:nil];[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(resumeGame) name:UIApplicationDidBecomeActiveNotification object:nil];}}
 - (void)receiveMediaEvent:(NSString *)type payload:(NSString *)payload {
     if(_rewinding){if([type isEqual:@"audioEnded"]||[type isEqual:@"audioError"])[_deferredMediaEvents addObject:@[type,payload]];return;}
     [self send:type payload:payload];
@@ -1136,7 +1137,7 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
 - (void)tick:(CADisplayLink *)link {[self refreshFloatingUI];[self refreshInputAckGate];[self samplePerformance:link.timestamp];if(_rewindHold.active()&&!_rewinding){
  BOOL eligible=[self readingRewindEligible];if(!eligible){[self stopRewindHold];[self refreshReadingPanel];}
  else {BOOL first=!_rewindHold.started();if(_rewindHold.take(CACurrentMediaTime(),true)){if(first)[_media playSystemSound:0];NSString *revision=[_state[@"historyRevision"] copy];[self rewindHistory:revision fromReading:YES];}[_scene suspendTextCursor];return;}}
- if(woh_ios::gamePaused(_suspended,_menuPaused,_settingsOpen,_rewinding)||!_state){[_scene suspendTextCursor];return;}[_media poll:link.timestamp];[_scene refreshTextCursorAtTime:link.timestamp];if(_readingOverlay&&_lastQuickSave>0&&link.timestamp-_lastQuickSave>=3.){_lastQuickSave=0;[self refreshReadingPanel];}NSNumber *delay=_state[@"nextTickMs"];if(![delay isKindOfClass:NSNumber.class]||delay.doubleValue<=0){_nextTick=0;return;}if(link.timestamp<_nextTick)return;uint64_t ms=(uint64_t)(CACurrentMediaTime()*1000.);[_runtime waveClock:ms];[self send:@"tick" payload:[NSString stringWithFormat:@"%llu",(unsigned long long)ms]];_nextTick=link.timestamp+MAX(0.016,delay.doubleValue/1000.);}
+ if(woh_ios::gamePaused(_suspended,_menuPaused,_settingsOpen,_rewinding)||!_state){_nextTick=0;[_scene suspendTextCursor];return;}[_scene recordDisplayCallbackAt:CACurrentMediaTime()];[_media poll:link.timestamp];[_scene refreshTextCursorAtTime:link.timestamp];if(_readingOverlay&&_lastQuickSave>0&&link.timestamp-_lastQuickSave>=3.){_lastQuickSave=0;[self refreshReadingPanel];}NSNumber *delay=_state[@"nextTickMs"];if(![delay isKindOfClass:NSNumber.class]||delay.doubleValue<=0){_nextTick=0;return;}if(!woh_ios::render_timing::tickDue(link.timestamp,_nextTick,delay.doubleValue)){[_scene recordRuntimeClockSkip];return;}CFTimeInterval now=CACurrentMediaTime();[_scene recordRuntimeTickAt:now];uint64_t ms=(uint64_t)(now*1000.);[_runtime waveClock:ms];[self send:@"tick" payload:[NSString stringWithFormat:@"%llu",(unsigned long long)ms]];_nextTick=woh_ios::render_timing::nextDeadline(link.timestamp,delay.doubleValue);}
 - (void)frame:(NSDictionary *)s issue:(NSString *)issue {
  if(_state!=s||_suspended||_rewinding)return;
  if(issue.length){NSString *detail=[NSString stringWithFormat:@"Render preview: %@ (module %@ PC %@ wait %@)",issue,s[@"module"],s[@"modulePc"],s[@"waiting"]];NSUserDefaults *d=NSUserDefaults.standardUserDefaults;if(![[d stringForKey:@"woh.lastRenderDiagnostic"] isEqual:detail]){NSLog(@"%@",detail);[d setObject:detail forKey:@"woh.lastRenderDiagnostic"];}return;}
