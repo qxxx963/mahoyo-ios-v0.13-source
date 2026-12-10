@@ -11,8 +11,9 @@ inline Rect intersect(Rect a,Rect b){double x=std::max(a.x,b.x),y=std::max(a.y,b
 inline bool overlaps(Rect a,Rect b){auto q=intersect(a,b);return q.w>0&&q.h>0;}
 inline Rect sourceCrop(Rect dst,Rect src,Rect clipped){if(dst.w<=0||dst.h<=0)return {};return {src.x+(clipped.x-dst.x)*src.w/dst.w,src.y+(clipped.y-dst.y)*src.h/dst.h,clipped.w*src.w/dst.w,clipped.h*src.h/dst.h};}
 inline double revealAlpha(int visible,int start,int next8){return visible>start?1.:visible==start?std::clamp(next8,0,255)/255.:0.;}
-// A translucent group must be composited together if its ink overlaps. Fall
-// back to CoreGraphics rather than changing the original blend semantics.
+// Overlapping translucent spans require an offscreen composite, never
+// per-glyph opacity. Bound full-canvas temporary allocations per frame.
+inline constexpr size_t maxGroupedSpans=4;
 inline bool spanSafe(const std::vector<Rect>& ink,Rect next,double alpha){if(alpha>=1)return true;for(auto r:ink)if(overlaps(r,next))return false;return true;}
 // Bounded RGBA tiles keep the existing one-pixel transparent sampling guard.
 enum class InkStatus { empty, valid, clipped };
