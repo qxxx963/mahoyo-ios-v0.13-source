@@ -1,6 +1,7 @@
 #import "NativeTextRenderer.h"
 #import <CoreText/CoreText.h>
 #include "NativeText.h"
+#include "GPUTextAtlas.h"
 #include "NativeBitmapFont.h"
 #include "PackedAssets.h"
 #include "KnifeFrontendGeometry.h"
@@ -113,6 +114,10 @@ static CGImageRef GlyphMask(const std::vector<uint8_t>& bytes,size_t w,size_t h)
 static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink){
  CGContextSaveGState(ctx);CGContextTranslateCTM(ctx,rect.origin.x,rect.origin.y+rect.size.height);CGContextScaleCTM(ctx,1,-1);CGRect local=CGRectMake(0,0,rect.size.width,rect.size.height);CGContextClipToMask(ctx,local,mask);CGContextSetFillColorWithColor(ctx,ink.CGColor);CGContextFillRect(ctx,local);CGContextRestoreGState(ctx);
 }
+@implementation WOHTextAtlasGlyph
+@end
+@implementation WOHTextAtlasPage
+@end
 @implementation WOHNativeTextRenderer {
  NSCache<NSArray *,WOHTextLayout *> *_layouts;
  NSCache<NSArray *,WOHTextLinePair *> *_lines;
@@ -133,6 +138,59 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
  // experimental approximation, not a verified PC baseline/scale.
  CGFloat bw=woh_ios::bitmap_font::drawWidth(glyph->width,glyph->height,font);CGRect r=CGRectMake(g.x+(g.width-bw)/2,g.baseline-font*.85,bw,font);
  if(edge)PaintGlyph(ctx,glyph->edgeMask,r,edge);PaintGlyph(ctx,glyph->fillMask,r,fill);return YES;
+}
+// Rasterize only once per page; the ordinary CoreText renderer remains the
+// authority for unsupported clusters, multi-character ruby and unusual layouts.
+- (WOHTextAtlasPage *)buildGPUAtlas:(NSDictionary *)d language:(NSString *)language textEdge:(BOOL)textEdge {
+ if(!ValidLanguage(language))language=@"zh-Hans";
+ if([NSUserDefaults.standardUserDefaults boolForKey:@"woh.experimentalBitmapFont"])return nil;
+ NSString *text=[d[@"text"] isKindOfClass:NSString.class]?d[@"text"]:@"";
+ CGFloat font=std::clamp(Number(d,@"fontSize",52),12.,512.),w=std::clamp(Number(d,@"w",1320),1.,7680.),x=Number(d,@"x",300),y=Number(d,@"y",120);
+ if(!text.length||text.length>2048||font>96||fabs(x)>7680||fabs(y)>4320)return nil;
+ NSArray *key=@[text,language,@(font),@(w),@(FontRevision)];WOHTextLayout *p=[_layouts objectForKey:key];
+ if(!p){p=[[WOHTextLayout alloc]initWithText:text language:language font:font width:w];[_layouts setObject:p forKey:key cost:text.length*128];}
+ const auto& lay=p->value;if(lay.glyphs.empty()||lay.glyphs.size()>384)return nil;
+ woh_ios::gpu_text::Packer pack;
+ NSMutableArray<WOHTextAtlasGlyph *> *records=[NSMutableArray array];
+ const CGFloat pad=ceil(font*.25)+5;
+ for(const auto& g:lay.glyphs){
+  if(g.characters!=1||g.token.base.size()!=1)return nil;
+  char16_t ch=g.token.base[0];
+  // Conservative simple BMP scripts only. Complex shaping stays on CoreText.
+  if(!((ch>=0x20&&ch<=0x7e)||(ch>=0x2000&&ch<=0x206f&&ch!=0x200d)||(ch>=0x3000&&ch<=0x30ff&&ch!=0x3099&&ch!=0x309a)||(ch>=0x3400&&ch<=0x9fff)||(ch>=0xff01&&ch<=0xff60)))return nil;
+  int face=g.token.italic?1:0;BOOL ruby=!g.token.reading.value.empty();
+  if(ruby&&(g.token.reading.value.size()>32||fabs((double)g.rubyX)>10000||fabs((double)g.rubyY)>10000))return nil;
+  CGFloat rw=ruby?Measure(g.token.reading.value,p->faces[2+face],language):0;
+  CGFloat left=floor(x+std::min((CGFloat)g.x,ruby?(CGFloat)g.rubyX:(CGFloat)g.x)-pad),right=ceil(x+std::max((CGFloat)(g.x+g.width),ruby?(CGFloat)g.rubyX+rw:(CGFloat)(g.x+g.width))+pad);
+  CGFloat top=floor(y-font*.2+std::min(g.baseline-font*1.4,ruby?g.rubyY-font*.9:g.baseline-font*1.4)-pad),bottom=ceil(y-font*.2+std::max(g.baseline+font*.5,ruby?g.rubyY+font*.4:g.baseline+font*.5)+pad);
+  if(!std::isfinite(left)||!std::isfinite(right)||!std::isfinite(top)||!std::isfinite(bottom)||right-left>2048||bottom-top>2048||right<=left||bottom<=top)return nil;
+  int ax=0,ay=0,tw=(int)(right-left),th=(int)(bottom-top);if(!pack.add(tw,th,ax,ay))return nil;
+  WOHTextAtlasGlyph *rec=[WOHTextAtlasGlyph new];rec.destination=CGRectMake(left,top,tw,th);rec.source=CGRectMake(ax,ay,tw,th);rec.start=g.start;rec.baseline=g.baseline;rec.advanceEnd=g.x+g.width;[records addObject:rec];
+ }
+ const NSUInteger aw=woh_ios::gpu_text::Packer::side,ah=pack.height();if(!ah)return nil;
+ NSMutableData *pixels=[NSMutableData dataWithLength:aw*ah*4];if(!pixels)return nil;
+ CGColorSpaceRef rgb=CGColorSpaceCreateDeviceRGB();CGContextRef ctx=rgb?CGBitmapContextCreate(pixels.mutableBytes,aw,ah,8,aw*4,rgb,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big):NULL;if(rgb)CGColorSpaceRelease(rgb);if(!ctx)return nil;
+ struct ReleaseContext {CGContextRef c;~ReleaseContext(){CGContextRelease(c);}} guard{ctx};
+ CGContextTranslateCTM(ctx,0,ah);CGContextScaleCTM(ctx,1,-1);CGContextSetLineJoin(ctx,kCGLineJoinRound);
+ UIColor *fallback=ItemColor(d[@"color"]);
+ for(NSUInteger i=0;i<records.count;++i){const auto& g=lay.glyphs[i];WOHTextAtlasGlyph *rec=records[i];CGRect dst=rec.destination,src=rec.source;
+  CGContextSaveGState(ctx);CGContextClipToRect(ctx,src);CGContextTranslateCTM(ctx,src.origin.x-dst.origin.x+x,src.origin.y-dst.origin.y+y-font*.2);CGContextSetTextMatrix(ctx,CGAffineTransformMakeScale(1,-1));
+  UIColor *fill=g.token.color<0?[fallback colorWithAlphaComponent:1]:Ink((uint32_t)g.token.color);UIColor *edge=textEdge?Ink(g.token.shadow):nil;int face=g.token.italic?1:0;
+  Draw(_lines,g.token.base,p->faces[face],language,fill,edge,ctx,g.x,g.baseline);
+  if(!g.token.reading.value.empty())Draw(_lines,g.token.reading.value,p->faces[2+face],language,fill,edge,ctx,g.rubyX,g.rubyY);
+  CGContextRestoreGState(ctx);
+ }
+ CGContextFlush(ctx);
+ // Tight ink bounds plus a transparent one-pixel guard. Reject clipped tiles.
+ const uint8_t *bytes=(const uint8_t *)pixels.bytes;
+ for(WOHTextAtlasGlyph *rec in records){CGRect s=rec.source,dst=rec.destination;int sx=(int)s.origin.x,sy=(int)s.origin.y,tw=(int)s.size.width,th=(int)s.size.height;int l=tw,t=th,rr=-1,b=-1;
+  for(int yy=0;yy<th;++yy)for(int xx=0;xx<tw;++xx)if(bytes[((size_t)(sy+yy)*aw+sx+xx)*4+3]){l=std::min(l,xx);t=std::min(t,yy);rr=std::max(rr,xx);b=std::max(b,yy);}
+  if(rr<0){rec.ink=CGRectZero;continue;}
+  if(l<1||t<1||rr>=tw-1||b>=th-1)return nil;
+  rec.ink=CGRectMake(dst.origin.x+l,dst.origin.y+t,rr-l+1,b-t+1);--l;--t;++rr;++b;
+  rec.destination=CGRectMake(dst.origin.x+l,dst.origin.y+t,rr-l+1,b-t+1);rec.source=CGRectMake(sx+l,sy+t,rr-l+1,b-t+1);
+ }
+ WOHTextAtlasPage *page=[WOHTextAtlasPage new];page.pixels=pixels;page.width=aw;page.height=ah;page.glyphs=records;page.characters=lay.characters;page.font=font;page.leftEdge=lay.leftEdge;page.rightEdge=lay.rightEdge;page.rubyTop=lay.rubyTop;return page;
 }
 - (void)draw:(NSArray *)items language:(NSString *)language context:(CGContextRef)ctx textEdge:(BOOL)textEdge separateCursor:(BOOL)separateCursor cursorRect:(CGRect *)cursorRect cursorAlpha:(CGFloat *)cursorAlpha {
  if(cursorRect)*cursorRect=CGRectZero;if(cursorAlpha)*cursorAlpha=0;

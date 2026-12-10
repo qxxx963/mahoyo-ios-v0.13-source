@@ -1,25 +1,35 @@
 #import "RuntimeSession.h"
 #include "runtime_api.h"
 #include <exception>
+#include <cstring>
+#include <chrono>
+#include <algorithm>
 static NSError *RuntimeError(NSString *message) {
     return [NSError errorWithDomain:@"MahoyoRuntime" code:1 userInfo:@{NSLocalizedDescriptionKey:message}];
 }
 static NSDictionary *Parse(const char *result, NSError **error) {
     if (!result) { if(error)*error=RuntimeError(@"Runtime returned null"); return nil; }
-    NSString *copy = [NSString stringWithUTF8String:result];
-    if (!copy) { if(error)*error=RuntimeError(@"Invalid UTF-8 snapshot"); return nil; }
-    NSData *data = [copy dataUsingEncoding:NSUTF8StringEncoding];
+    // The runtime owns its result string. Copy the bytes once before parsing;
+    // do not round-trip through NSString and a second UTF-8 encoding.
+    NSData *data = [NSData dataWithBytes:result length:std::strlen(result)];
     id value = [NSJSONSerialization JSONObjectWithData:data options:0 error:error];
     if (![value isKindOfClass:NSDictionary.class]) {
         if(error && value)*error=RuntimeError(@"Expected a JSON object"); return nil;
     }
     return value;
 }
-@implementation RuntimeSession { uint64_t _handle; BOOL _rewinding; }
+@implementation RuntimeSession { uint64_t _handle; BOOL _rewinding;
+    uint64_t _timedCommands; double _nativeMs,_parseMs,_parsePeakMs;
+}
+- (NSString *)performanceDiagnostic {
+    double n=_timedCommands?double(_timedCommands):1.;
+    return [NSString stringWithFormat:@"Runtime bridge: %llu commands / native avg %.2f ms / JSON parse avg %.2f ms / peak %.2f ms",(unsigned long long)_timedCommands,_nativeMs/n,_parseMs/n,_parsePeakMs];
+}
 - (NSDictionary *)openRoot:(NSURL *)root language:(NSString *)language error:(NSError **)error {
     NSAssert(NSThread.isMainThread,@"Runtime must stay on the main thread");
     if(_rewinding){if(error)*error=RuntimeError(@"History rewind in progress");return nil;}
     [self close];
+    _timedCommands=0;_nativeMs=_parseMs=_parsePeakMs=0;
     try {
         _handle=woh_create_configured(root.fileSystemRepresentation, "vanilla", language.UTF8String);
         if(!_handle){if(error)*error=RuntimeError(@"Cannot create runtime");return nil;}
@@ -31,7 +41,18 @@ static NSDictionary *Parse(const char *result, NSError **error) {
 - (NSDictionary *)command:(NSString *)type payload:(NSString *)payload error:(NSError **)error {
     NSAssert(NSThread.isMainThread,@"Runtime must stay on the main thread");
     if(_rewinding||!_handle){if(error)*error=RuntimeError(_rewinding?@"History rewind in progress":@"Import and open data first");return nil;}
-    try { return Parse(woh_command(_handle,type.UTF8String,payload.UTF8String),error); }
+    try {
+        using Clock=std::chrono::steady_clock;
+        auto start=Clock::now();
+        const char *result=woh_command(_handle,type.UTF8String,payload.UTF8String);
+        auto nativeEnd=Clock::now();
+        NSDictionary *state=Parse(result,error);
+        auto end=Clock::now();
+        double native=std::chrono::duration<double,std::milli>(nativeEnd-start).count();
+        double parse=std::chrono::duration<double,std::milli>(end-nativeEnd).count();
+        ++_timedCommands;_nativeMs+=native;_parseMs+=parse;_parsePeakMs=std::max(_parsePeakMs,parse);
+        return state;
+    }
     catch(const std::exception &e){if(error)*error=RuntimeError([NSString stringWithUTF8String:e.what()] ?: @"C++ exception");}
     catch(...){if(error)*error=RuntimeError(@"Unknown C++ exception");}
     return nil;
