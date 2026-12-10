@@ -581,7 +581,65 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
  for(NSUInteger i=0;i<names.count;++i){const auto &t=_uiStages[i];[parts addObject:[NSString stringWithFormat:@"%@: %.2f/%.2f ms (%llu/%llu)",names[i],t.average(),t.peak,(unsigned long long)t.over16,(unsigned long long)t.over50]];}
  return [NSString stringWithFormat:@"Frontend stages avg/peak (>=16.67/>=50ms counts): %@\nFrontend slow updates: %llu / %llu; peak snapshot: %@",[parts componentsJoinedByString:@" / "],(unsigned long long)_uiDuration.over16,(unsigned long long)_uiDuration.over50,_uiPeakSnapshot?:@"—"];
 }
-- (void)copyToolsDiagnostic {NSUserDefaults *d=NSUserDefaults.standardUserDefaults;NSDictionary *r=WOHInputModel(_state);UIPasteboard.generalPasteboard.string=[NSString stringWithFormat:@"Build 426\nScene: %@ / wait: %@ / module: %@ / PC: %@ / line: %@ / textLine: %@ / version: %@\nInput: %@\nCurrent error: %@\nLast blocked advance: %@\nRuntime: %@\nRender: %@\nAssets: %@\nImage loading: %@\n%@\n%@\n%@\nFrontend updates: %lu / avg %.2f ms / peak %.2f ms / skipped choice %lu history %lu\n%@\n%@\nImport: %@\nJIT: %s\nRuntime peak since HUD enabled: %@\n%@",_state[@"scene"],_state[@"waiting"],_state[@"module"],_state[@"modulePc"],_state[@"sourceLine"],_state[@"textLine"],_state[@"version"],r,_state[@"error"],_lastBlockedAdvance?:@"",[d stringForKey:@"woh.lastRuntimeDiagnostic"]?:@"",[d stringForKey:@"woh.lastRenderDiagnostic"]?:@"",[d stringForKey:@"woh.lastAssetDiagnostic"]?:@"",[_scene imageLoadDiagnostic],[_scene sessionPerformanceDiagnostic],[_scene textPerformanceDiagnostic],[_runtime performanceDiagnostic],(unsigned long)_uiUpdates,_uiTotalMs/(_uiUpdates?double(_uiUpdates):1.),_uiPeakMs,(unsigned long)_choiceCleanSkips,(unsigned long)_historyCleanSkips,[self frontendTimingDiagnostic],[_media performanceDiagnostic], [d stringForKey:@"woh.lastImportDiagnostic"]?:@"",mahoyo::vm::jit::status(),_perfPeakCommand?:@"—",_perfHUD.text?:@""];UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"诊断已复制");}
+- (NSString *)toolsDiagnosticText {NSUserDefaults *d=NSUserDefaults.standardUserDefaults;NSDictionary *r=WOHInputModel(_state);return [NSString stringWithFormat:@"Build %@\nScene: %@ / wait: %@ / module: %@ / PC: %@ / line: %@ / textLine: %@ / version: %@\nInput: %@\nCurrent error: %@\nLast blocked advance: %@\nRuntime: %@\nRender: %@\nAssets: %@\nImage loading: %@\n%@\n%@\n%@\nFrontend updates: %lu / avg %.2f ms / peak %.2f ms / skipped choice %lu history %lu\n%@\n%@\nImport: %@\nJIT: %s\nRuntime peak since HUD enabled: %@\n%@",[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"427",_state[@"scene"],_state[@"waiting"],_state[@"module"],_state[@"modulePc"],_state[@"sourceLine"],_state[@"textLine"],_state[@"version"],r,_state[@"error"],_lastBlockedAdvance?:@"",[d stringForKey:@"woh.lastRuntimeDiagnostic"]?:@"",[d stringForKey:@"woh.lastRenderDiagnostic"]?:@"",[d stringForKey:@"woh.lastAssetDiagnostic"]?:@"",[_scene imageLoadDiagnostic],[_scene sessionPerformanceDiagnostic],[_scene textPerformanceDiagnostic],[_runtime performanceDiagnostic],(unsigned long)_uiUpdates,_uiTotalMs/(_uiUpdates?double(_uiUpdates):1.),_uiPeakMs,(unsigned long)_choiceCleanSkips,(unsigned long)_historyCleanSkips,[self frontendTimingDiagnostic],[_media performanceDiagnostic], [d stringForKey:@"woh.lastImportDiagnostic"]?:@"",mahoyo::vm::jit::status(),_perfPeakCommand?:@"—",_perfHUD.text?:@""];}
+// Write a snapshot before presenting the system share sheet; the temporary URL
+// remains valid until the selected activity completes or the user cancels.
+- (void)showDiagnosticExportError:(NSString *)message {
+ if(self.presentedViewController||!self.view.window)return;
+ UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"诊断导出失败" message:message?:@"无法创建诊断文件。" preferredStyle:UIAlertControllerStyleAlert];
+ [alert addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
+ [self presentViewController:alert animated:YES completion:nil];
+}
+- (void)exportDiagnosticText:(NSString *)text sourceView:(UIView *)sourceView {
+ if(self.presentedViewController||!self.view.window||!text.length)return;
+ NSDateFormatter *formatter=[NSDateFormatter new];
+ formatter.locale=[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+ formatter.calendar=[[NSCalendar alloc] initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+ formatter.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];
+ formatter.dateFormat=@"yyyyMMdd-HHmmss-SSS'Z'";
+ NSString *stamp=[formatter stringFromDate:[NSDate date]];
+ NSString *build=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"427";
+ NSString *name=[NSString stringWithFormat:@"Mahoyo-Build%@-diagnostic-%@.txt",build,stamp];
+ NSFileManager *fm=NSFileManager.defaultManager;
+ NSURL *directory=[fm.temporaryDirectory URLByAppendingPathComponent:[NSString stringWithFormat:@"woh-diagnostic-%@",[NSUUID UUID].UUIDString] isDirectory:YES];
+ NSURL *file=[directory URLByAppendingPathComponent:name isDirectory:NO];
+ NSError *error=nil;
+ if(![fm createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:nil error:&error]){[self showDiagnosticExportError:error.localizedDescription];return;}
+ NSString *contents=[NSString stringWithFormat:@"%@\nExported (UTC): %@\n",text,stamp];
+ if(![contents writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:&error]){
+  [fm removeItemAtURL:directory error:nil];[self showDiagnosticExportError:error.localizedDescription];return;
+ }
+ UIActivityViewController *activity=[[UIActivityViewController alloc] initWithActivityItems:@[file] applicationActivities:nil];
+ UIPopoverPresentationController *popover=activity.popoverPresentationController;
+ if(popover){UIView *anchor=sourceView.window?sourceView:self.view;popover.sourceView=anchor;popover.sourceRect=anchor==self.view?CGRectMake(CGRectGetMidX(anchor.bounds),CGRectGetMidY(anchor.bounds),1,1):anchor.bounds;popover.permittedArrowDirections=anchor==self.view?(UIPopoverArrowDirection)0:UIPopoverArrowDirectionAny;}
+ __weak LabController *weakSelf=self;
+ activity.completionWithItemsHandler=^(UIActivityType activityType,BOOL completed,NSArray *returnedItems,NSError *activityError){
+  (void)activityType;(void)returnedItems;
+  [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
+  if(completed&&!activityError)UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"诊断已导出");
+  else if(activityError)UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification,@"诊断导出失败，请重试");
+  dispatch_async(dispatch_get_main_queue(),^{[weakSelf refreshFloatingUI];});
+ };
+ [self presentViewController:activity animated:YES completion:^{[weakSelf refreshFloatingUI];}];
+}
+- (void)exportToolsDiagnostic:(UIButton *)sender {
+ if(!_toolsOverlay||_toolsClosing||self.presentedViewController)return;
+ [self exportDiagnosticText:[self toolsDiagnosticText] sourceView:sender];
+}
+// UIAlertController dismisses itself after an action. Wait for that transition
+// before presenting the share sheet, rather than stacking two modal controllers.
+- (void)exportStartupDiagnostic:(NSString *)detail afterAlert:(UIAlertController *)alert attempts:(NSUInteger)attempts {
+ if(!self.view.window)return;
+ if(self.presentedViewController==alert&&alert){
+  if(!attempts)return;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(0.1*NSEC_PER_SEC)),dispatch_get_main_queue(),^{[self exportStartupDiagnostic:detail afterAlert:alert attempts:attempts-1];});
+  return;
+ }
+ if(self.presentedViewController)return;
+ NSString *build=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"427";
+ [self exportDiagnosticText:[NSString stringWithFormat:@"Build %@\n%@",build,detail] sourceView:self.view];
+}
+
 - (void)retryRendering {[_scene retryFailedImages];[self closeToolsDrawer];}
 - (void)layoutPerformanceHUD {CGRect safe=UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);CGFloat w=MIN(224,safe.size.width),h=MIN(140,safe.size.height);_perfHUD.frame=CGRectMake(safe.origin.x+std::clamp(_hudX,0.,1.)*MAX(0,safe.size.width-w),safe.origin.y+std::clamp(_hudY,0.,1.)*MAX(0,safe.size.height-h),w,h);}
 - (void)dragPerformanceHUD:(UIPanGestureRecognizer *)g {if(g.state!=UIGestureRecognizerStateBegan&&g.state!=UIGestureRecognizerStateChanged&&g.state!=UIGestureRecognizerStateEnded)return;CGRect safe=UIEdgeInsetsInsetRect(self.view.bounds,self.view.safeAreaInsets);CGPoint d=[g translationInView:self.view];[g setTranslation:CGPointZero inView:self.view];_hudX=std::clamp(_hudX+d.x/MAX(1,safe.size.width-_perfHUD.bounds.size.width),0.,1.);_hudY=std::clamp(_hudY+d.y/MAX(1,safe.size.height-_perfHUD.bounds.size.height),0.,1.);[self layoutPerformanceHUD];if(g.state==UIGestureRecognizerStateEnded){[NSUserDefaults.standardUserDefaults setDouble:_hudX forKey:@"woh.performanceX"];[NSUserDefaults.standardUserDefaults setDouble:_hudY forKey:@"woh.performanceY"];}}
@@ -678,7 +736,7 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
  UIButton *retry=[self button:@"重试当前帧渲染" action:@selector(retryRendering)];[retry.heightAnchor constraintGreaterThanOrEqualToConstant:40].active=YES;[stack addArrangedSubview:retry];
  UILabel *section=[UILabel new];section.text=@"语言与资源";section.textColor=[UIColor colorWithWhite:.73 alpha:1];section.font=[UIFont systemFontOfSize:12 weight:UIFontWeightMedium];[stack addArrangedSubview:section];
  _toolsLanguage=[[UISegmentedControl alloc]initWithItems:@[@"简中",@"繁中",@"日文",@"EN"]];_toolsLanguage.selectedSegmentIndex=_language.selectedSegmentIndex;_toolsLanguage.overrideUserInterfaceStyle=UIUserInterfaceStyleDark;[_toolsLanguage addTarget:self action:@selector(toolsSelectLanguage:) forControlEvents:UIControlEventValueChanged];[_toolsLanguage.heightAnchor constraintGreaterThanOrEqualToConstant:36].active=YES;[stack addArrangedSubview:_toolsLanguage];
- NSArray *titles=@[@"导入字体",@"澄空汉化管理",@"位图字体试验",@"复制运行诊断"];SEL selectors[]={@selector(pickFont),@selector(showTranslationTools),@selector(showBitmapFontTools),@selector(copyToolsDiagnostic)};
+ NSArray *titles=@[@"导入字体",@"澄空汉化管理",@"位图字体试验",@"一键导出诊断"];SEL selectors[]={@selector(pickFont),@selector(showTranslationTools),@selector(showBitmapFontTools),@selector(exportToolsDiagnostic:)};
  for(NSUInteger i=0;i<titles.count;i++){UIButton *b=[self button:titles[i] action:selectors[i]];b.titleLabel.font=[UIFont systemFontOfSize:15 weight:UIFontWeightMedium];b.backgroundColor=[UIColor colorWithWhite:1 alpha:.085];b.layer.cornerRadius=8;[b setTitleColor:[UIColor colorWithWhite:.48 alpha:1] forState:UIControlStateDisabled];[b.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;if(i==1||i==2)b.enabled=title;[stack addArrangedSubview:b];if(i==1)_toolsTranslation=b;if(i==2)_toolsBitmap=b;}
  UIStackView *unlockRow=[UIStackView new];unlockRow.axis=UILayoutConstraintAxisHorizontal;unlockRow.alignment=UIStackViewAlignmentCenter;unlockRow.spacing=8;
  UILabel *unlockLabel=[UILabel new];unlockLabel.text=@"全剧情解锁";unlockLabel.textColor=[UIColor colorWithWhite:title?1:.48 alpha:1];unlockLabel.font=[UIFont systemFontOfSize:15 weight:UIFontWeightMedium];[unlockRow addArrangedSubview:unlockLabel];
@@ -759,7 +817,12 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
     [NSUserDefaults.standardUserDefaults setObject:detail forKey:@"woh.lastImportDiagnostic"];
     if(self.presentedViewController)return; // The status box remains readable if a modal is still dismissing.
     UIAlertController *a=[UIAlertController alertControllerWithTitle:title message:detail preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"复制诊断" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){UIPasteboard.generalPasteboard.string=detail;}]];
+    __weak UIAlertController *weakAlert=a;
+    __weak LabController *weakSelf=self;
+    [a addAction:[UIAlertAction actionWithTitle:@"一键导出诊断" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action){
+        UIAlertController *closing=weakAlert;
+        dispatch_async(dispatch_get_main_queue(),^{[weakSelf exportStartupDiagnostic:detail afterAlert:closing attempts:50];});
+    }]];
     [a addAction:[UIAlertAction actionWithTitle:@"确定" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:a animated:YES completion:nil];
 }
