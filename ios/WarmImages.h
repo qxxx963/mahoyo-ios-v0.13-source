@@ -8,6 +8,12 @@
 #include <vector>
 namespace woh_ios {
 inline constexpr size_t warmMaxImages=16;
+// Candidate-list changes are advisory. Only a real cache invalidation
+// (root/device context, budget change, memory warning) changes generation.
+inline constexpr bool warmCanPublish(uint64_t submittedGeneration,uint64_t currentGeneration,bool stillRequested){
+ return submittedGeneration==currentGeneration&&stillRequested;
+}
+
 inline constexpr size_t warmCacheMinMiB=64;
 inline constexpr size_t warmCacheMaxMiB=512;
 inline constexpr size_t warmCacheDefaultMiB=256;

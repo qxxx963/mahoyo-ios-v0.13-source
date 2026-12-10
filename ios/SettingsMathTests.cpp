@@ -3,6 +3,10 @@
 #include <cassert>
 #include <iostream>
 int main(){using namespace woh_ios;for(int m=0;m<=100;++m)for(int c=0;c<=100;++c){int v=migrateMasterVolume(m,c);assert(v>=0&&v<=100);assert(std::abs(settingGain(1,m,c)-settingGain(1,100,v))<=.005001);assert(migrateMasterVolume(100,v)==v);}assert(migrateMasterVolume(80,65)==52);using namespace woh_ios;assert(textSpeedSetting(0)==0&&textSpeedSetting(1)==10&&textSpeedSetting(110)==100);assert(autoDelaySetting(-1)==500&&autoDelaySetting(20000)==10000);assert(volumeSetting(-5)==0&&volumeSetting(120)==100);assert(settingGain(.8f,50,25)==.1f);assert(settingGain(1,0,100)==0);assert(settingGain(NAN,100,100)==0);assert(fadeGain(.8f,1,2)==.4f);assert(fadeGain(.8f,3,2)==0);assert(fadeGain(.8f,-1,2)==.8f);assert(fadeGain(.8f,1,0)==0);assert(channelSetting("bgm")=="bgm"&&channelSetting("voice")=="voice"&&channelSetting("se3")=="se");assert(actorPathIndex("audio/a110000.hw.ogg")==0&&actorPathIndex("audio/B9000.hw.ogg")==13&&actorPathIndex("audio/zzz.hw.ogg")==14);assert(actorSettingGain(.8f,50,true)==.4f&&actorSettingGain(1,100,false)==0);auto range=warmSmallRange("img001.mzp",0,0,1,1);assert(range.size()==4&&range[0]=="img001.mzp"&&range[3]=="img001_01_01.mzp");assert(warmSmallRange("a.mzp",0,0,1,3).size()==8);assert(warmSmallRange("a.mzp",0,0,2,3).size()==12);assert(warmSmallRange("a.mzp",0,0,3,3).size()==16);assert(warmSmallRange("a.mzp",0,0,4,3).empty());assert(warmSmallRange("a.mzp",0,0,9999,9999).empty());assert(warmSmallRange("../a.mzp",0,0,0,0).empty());assert(warmSmallRange("a.mzp",1,0,0,0).empty());
+// Changing other candidates does not invalidate an in-flight requested image.
+for(uint64_t submitted=0;submitted<32;++submitted)for(uint64_t current=0;current<32;++current)for(bool requested:{false,true}){
+ assert(warmCanPublish(submitted,current,requested)==(submitted==current&&requested));
+}
 static_assert(warmCacheMinMiB == 64);
 static_assert(warmCacheMaxMiB == 512);
 static_assert(warmCacheDefaultMiB == 256);

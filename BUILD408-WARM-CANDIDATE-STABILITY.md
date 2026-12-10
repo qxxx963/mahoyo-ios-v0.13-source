@@ -1,0 +1,3 @@
+# Build 408 — Prefetch candidate stability
+
+Based on Build 407. Candidate list changes no longer invalidate a serial prefetch result if the requested resource is still relevant. Keep attempted names in the intersection of old/new lists; stale results are discarded when the name is no longer requested or the cache generation changed. Root change, memory warning and budget changes still invalidate in-flight results. Diagnostics record candidate list changes and discarded results. Visible synchronous loading, VM order, texture limits and frame pipeline are unchanged. Host tests verify the publication predicate, not Apple SDK compilation or real-device performance.
