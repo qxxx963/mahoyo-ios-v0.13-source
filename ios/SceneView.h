@@ -11,8 +11,9 @@
 - (void)mouseHoverAt:(CGPoint)point playSound:(BOOL)playSound;
 - (void)mouseLeave;
 - (void)showState:(NSDictionary *)state;
-// Fixed internal render target presets; no automatic/dynamic resolution changes.
+// Ordinary preset plus an independent, capped animation preset.
 - (void)setRenderPreset:(NSInteger)preset;
+- (void)setAnimationRenderPreset:(NSInteger)preset;
 // Advisory prefetch cache budget, adjustable from the launcher tools drawer.
 - (NSUInteger)warmImageLimitMiB;
 - (void)setWarmImageLimitMiB:(NSUInteger)limitMiB;
