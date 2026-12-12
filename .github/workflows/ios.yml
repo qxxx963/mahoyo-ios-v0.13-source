@@ -6,6 +6,10 @@ on:
         description: Build experimental ARM64 JIT (disabled at runtime unless explicitly launched)
         type: boolean
         default: false
+      legacy_particles:
+        description: Force original particle renderer (compatibility / comparison)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -17,6 +21,7 @@ jobs:
           persist-credentials: false
       - name: Record source and tools
         run: |
+          set -o pipefail
           git rev-parse HEAD | tee upstream-commit.txt
           { xcodebuild -version; cmake --version; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk iphoneos --find metal; xcrun --sdk iphoneos --find metallib; } 2>&1 | tee toolchain.log
           xcrun --sdk iphoneos --find metal
@@ -30,6 +35,7 @@ jobs:
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
             -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
             -DWOH_EXPERIMENTAL_JIT=${{ inputs.experimental_jit }} \
+            -DWOH_DISABLE_PARTICLE_SHADER=${{ inputs.legacy_particles }} \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO 2>&1 | tee configure.log
       - name: Build
         shell: bash
@@ -37,7 +43,10 @@ jobs:
           set -o pipefail
           cmake --build build --config Release --target MahoyoIOS -- -resultBundlePath "$PWD/ios-build.xcresult" 2>&1 | tee build.log
       - name: Package unsigned preview IPA
+        shell: bash
         run: |
+          set -o pipefail
+          bash -e -o pipefail <<'PACKAGE' 2>&1 | tee package.log
           app=$(find build -type d -name MahoyoIOS.app -print -quit)
           test -n "$app"
           test -f "$app/MahoyoIOS"
@@ -68,6 +77,24 @@ jobs:
           cp THIRD_PARTY_NOTICES.md Payload/MahoyoIOS.app/UPSTREAM-THIRD-PARTY-NOTICES.md
           cp licenses/knife-MPL-2.0.txt Payload/MahoyoIOS.app/knife-MPL-2.0.txt
           /usr/bin/zip -qry MahoyoIOS-preview-unsigned.ipa Payload
+          unzip -tq MahoyoIOS-preview-unsigned.ipa
+          PACKAGE
+      - name: Summarize build failure
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo '### iOS build failed'
+            echo 'First matching compiler/configure errors (full logs in ios-build-preview):'
+            echo '```text'
+            for log in toolchain.log configure.log build.log package.log build/SceneShaders.air.primary.log build/SceneShaders.air.legacy.log; do
+              if [[ -f "$log" ]]; then
+                echo "--- $log ---"
+                grep -Ei '(^|[[:space:]])(fatal error:|error:|CMake Error|BUILD FAILED|xcrun: error:)' "$log" | head -n 20 || true
+              fi
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -79,4 +106,6 @@ jobs:
             ios-build.xcresult/
             build.log
             configure.log
+            package.log
+            build/SceneShaders.air.*.log
           if-no-files-found: warn

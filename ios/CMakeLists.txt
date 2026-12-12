@@ -27,10 +27,16 @@ else()
   set(WOH_METAL_MIN_FLAG -mios-version-min=18.0)
 endif()
 set(WOH_METALLIB "${CMAKE_CURRENT_BINARY_DIR}/SceneShaders.metallib")
+# Try the original particle renderer if the optional Metal shader fails.
+option(WOH_DISABLE_PARTICLE_SHADER "Build only the original particle renderer" OFF)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/metal-options.txt" CONTENT "legacy=@WOH_DISABLE_PARTICLE_SHADER@\n" @ONLY)
 add_custom_command(OUTPUT "${WOH_METALLIB}"
-  COMMAND xcrun --sdk ${WOH_METAL_SDK} metal ${WOH_METAL_MIN_FLAG} -c "${CMAKE_CURRENT_SOURCE_DIR}/SceneShaders.metal" -o "${CMAKE_CURRENT_BINARY_DIR}/SceneShaders.air"
-  COMMAND xcrun --sdk ${WOH_METAL_SDK} metallib "${CMAKE_CURRENT_BINARY_DIR}/SceneShaders.air" -o "${WOH_METALLIB}"
-  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/SceneShaders.metal" "${CMAKE_CURRENT_SOURCE_DIR}/RenderMath.h" "${CMAKE_CURRENT_SOURCE_DIR}/AdvancedRenderMath.h" "${CMAKE_CURRENT_SOURCE_DIR}/WindowRenderMath.h"
+  COMMAND "${CMAKE_COMMAND}" "-DSDK=${WOH_METAL_SDK}" "-DMIN_FLAG=${WOH_METAL_MIN_FLAG}"
+    "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/SceneShaders.metal"
+    "-DAIR=${CMAKE_CURRENT_BINARY_DIR}/SceneShaders.air" "-DLIBRARY=${WOH_METALLIB}"
+    "-DFORCE_LEGACY=${WOH_DISABLE_PARTICLE_SHADER}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/CompileMetal.cmake"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/SceneShaders.metal" "${CMAKE_CURRENT_SOURCE_DIR}/RenderMath.h" "${CMAKE_CURRENT_SOURCE_DIR}/AdvancedRenderMath.h" "${CMAKE_CURRENT_SOURCE_DIR}/WindowRenderMath.h" "${CMAKE_CURRENT_SOURCE_DIR}/CompileMetal.cmake" "${CMAKE_CURRENT_BINARY_DIR}/metal-options.txt"
   BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/SceneShaders.air"
   VERBATIM)
 add_custom_target(woh_metal_shaders DEPENDS "${WOH_METALLIB}")

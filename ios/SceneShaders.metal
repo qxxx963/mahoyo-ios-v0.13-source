@@ -101,6 +101,7 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
  return float4(b*a,a);
 }
 
+#ifndef WOH_DISABLE_PARTICLE_SHADER
 // Ordered instances of adjacent particles sharing a texture. No sorting or
 // approximated hardware filtering: preserve the legacy straight-alpha math.
 struct ParticleInstance {float4 quad[4];float4 bounds;float4 values;};
@@ -118,3 +119,5 @@ fragment float4 woh_particle_fragment(ParticleOut in [[stage_in]],texture2d<floa
  float4 bottom=mix(particleTexel(image,base+int2(0,1),lo,hi,pm),particleTexel(image,base+int2(1,1),lo,hi,pm),f.x);
  float4 c=mix(top,bottom,f.y);float a=c.a*in.values.x;return float4(clamp(c.rgb,0.f,1.f)*a,a);
 }
+
+#endif // WOH_DISABLE_PARTICLE_SHADER
