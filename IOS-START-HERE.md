@@ -1,4 +1,4 @@
-# iOS v0.33 Build 439 使用说明
+# iOS v0.33 Build 440 使用说明
 
 ## 构建与安装
 
@@ -20,8 +20,9 @@ python ios/desktop/prepare_wizard.py
 - 右侧 ‹、向左滑动入口或双指长按打开运行器工具；原版菜单或动画等活动时可能禁止打开。
 - 顶部轻点打开阅读栏，可使用自动、跳过已读、快速存读档及语音重播。
 - 可通过工具导入自备、未重编码的 `woh_chs_fixed.txt` 澄空汉化文本；可导入 TTF/OTF/TTC 字体。原版文字度量尚未完全还原。
+- 在标题页打开运行器工具，开启「全剧情、图录及乐曲解锁」，返回鉴赏菜单即可选择所有书库章节、CG 差分和乐曲。关闭恢复正常解锁条件；设置沿用旧版全剧情解锁开关，重启后保留。不会自动标记通关、已读或收集。
 - 性能与动画选项、诊断导出可在运行器工具内查看。动画分辨率选项作用于 Metal 场景，不直接改变 AVPlayer 视频分辨率。
 
 ## 验证与版本
 
-参阅 [Build 439](BUILD439-JAPANESE-DISPLAY-NAME.md)、[Build 438](BUILD438-GOOGLEPLAY-ICON.md)、[Build 434](BUILD434-IOS-GAME-MODE.md)、[Build 433](BUILD433-ANIMATION-LOCK-MOVIE-DIAGNOSTICS.md)。本包为源码，不是已经签名或真机验证的 IPA。
+当前版本为 v0.33 Build 440。轻量版不含历史构建记录和开发测试。本包为源码，不是已经签名或真机验证的 IPA。

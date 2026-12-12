@@ -5,12 +5,6 @@
 /output/
 *.pyc
 __pycache__/
-/android/.gradle/
-/android/.kotlin/
-/android/build/
-/android/app/build/
-/android/app/.cxx/
-/android/local.properties
 *.apk
 *.aab
 *.obb
@@ -21,7 +15,6 @@ __pycache__/
 *.exe
 *.dll
 *.png
-!/android/app/src/main/res/drawable/launcher_icon.png
 !/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 *.jpg
 *.avif
@@ -34,8 +27,6 @@ __pycache__/
 
 /dependencies/vcpkg_installed/
 
-# Generated test tone required by codec CI, no game audio.
-!/ios/codec-tests/synthetic.ogg
 
 # Local preparation tools and diagnostics
 .ios-prepare-tools/
@@ -45,3 +36,6 @@ MahoyoMetadata/
 
 /ios-local-build/
 /dist-ios/
+/host-build/
+/Payload/
+*.ipa

@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 439** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 441** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -10,19 +10,21 @@
 
 - iOS / iPadOS 18+，ARM64 原生运行，Metal 图形渲染。
 - PC 风格标题、系统菜单、存读档、历史、书库、图录及音乐界面。
+- 标题页运行器工具内的「全剧情、图录及乐曲解锁」开关：开放书库、全部 401 组 CG（1314 个差分）和 56 首乐曲；关闭恢复正常收集解锁条件，不写入虚假的通关、已读或收集进度。
 - 触控操作、虚拟鼠标、阅读工具栏、自动阅读、已读快进及语音重播。
 - HFA 原始资源导入、Steam 1.1 资源识别、本地离线运行；不包含 Steam 登录或下载功能。
 - GPU 文字图集、图像预加载与缓存、异步 BGM / 语音、动画分辨率锁定及性能诊断导出。
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 439
+## 最新版本：v0.33 Build 441
 
+- 修复图录正常收集：已记录的 CG 不再受额外剧情标记阻挡；统一图片名称并兼容旧版重复后缀记录。稳定剧情画面中的目录 CG 可补充收集，不通过预加载或鉴赏界面批量解锁。旧存档无需转换；没有记录的历史 CG 需重看对应剧情。
 - 桌面名称：`魔法使いの夜`，内部名称：`Mahoyo`。
 - 使用 Google Play 应用图标，现有 240×240 来源图放大至 1024×1024；不是高清母版。
 - 保留 Build 433 的动画分辨率锁定及 AVPlayer 诊断、Build 434 的 Game Mode 配置。
 - 保留 Bundle ID `org.mahoyo.port.ios.experimental`，不更改存档格式。
-- 独立 iOS 源码整理：删除旧工程副本与历史验证日志；保留共享运行时、资源工具、CI 和许可文件。
+- 独立 iOS 源码整理：仅保留当前 iOS 构建源码、共享运行时、资源准备工具、云构建、本地构建和许可文件；不包含历史版本、开发测试和参考验证数据。
 
 ## 构建 IPA
 
@@ -53,15 +55,14 @@ bash scripts/build-ios-local.sh
 | --- | --- |
 | `ios/` | 原生前端、Metal shader、图标、导入与音视频 |
 | `runtime/` | C++ 运行时、脚本 VM、存档及效果 |
-| `ios/upstream-java/` | 桌面准备及参考测试所需的上游 Java 文件，非 Android 应用 |
+| `ios/upstream-java/` | 桌面资源准备所需的上游 Java 文件，非 Android 应用 |
 | `tools/`, `data/` | 资源准备与配置 |
-| `tests/`, `ios/reference/` | 主机测试与参考数据 |
 | `scripts/`, `.github/` | 本地构建与 CI |
 | `licenses/` | 第三方许可 |
 
 ## 状态与限制
 
-开发预览版本。源码配置及部分主机测试可在非 Apple 平台检查；本次独立整理尚未进行 Xcode 构建、签名、真机运行或完整通关验证。实验 JIT 默认关闭；不承诺特定帧率、所有设备兼容或 Game Mode 必定自动开启。欢迎提交附设备型号、系统版本及诊断 TXT 的问题报告。
+开发预览版本。轻量源码版不包含开发测试套件，云构建直接编译并验证 IPA 资源和配置。本版本尚未进行 Xcode 构建、签名、真机运行或完整通关验证。实验 JIT 默认关闭；不承诺特定帧率、所有设备兼容或 Game Mode 必定自动开启。欢迎提交附设备型号、系统版本及诊断 TXT 的问题报告。
 
 ## License / Credits
 

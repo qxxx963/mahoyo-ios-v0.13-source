@@ -265,6 +265,7 @@ struct Runtime final:mahoyo::vm::Host {
     mahoyo::teatime::Controller intermission;uint64_t intermissionGeneration=0;
     mahoyo::choices::Controller choices;std::optional<std::vector<mahoyo::choices::Layout>> wikChoiceLayout;
     std::optional<mahoyo::archive::Catalog> archiveCatalog;
+    // Frontend-only override for archive, gallery and music; never sets progress flags.
     bool storyUnlockOverride=false;
     uint64_t archiveGeneration=0;int archiveSelected=0,archiveCheckpoint=0,archiveReplay=0;
     std::optional<mahoyo::extra::Gallery> galleryCatalog;std::optional<mahoyo::extra::Music> musicCatalog;
@@ -287,6 +288,7 @@ struct Runtime final:mahoyo::vm::Host {
     std::map<int,std::string> masks;
     std::map<std::string,AudioLoop> audioLoops;
     std::set<std::string> seenImages;
+    bool galleryAutoCatalogAttempted=false;
     std::set<int> trophies;bool trophiesDirty=false;
     std::map<std::string,std::array<int,2>> imageLayouts,legacyImageLayouts;
     std::set<std::string> exactLayoutNames;
@@ -1345,7 +1347,7 @@ struct Runtime final:mahoyo::vm::Host {
         std::set<std::string> result;if(!std::filesystem::exists(seenPath()))return result;
         const auto document=mahoyo::save::read(seenPath());std::string bytes(document.hostExtra.begin(),document.hostExtra.end());std::istringstream rows(bytes);std::string signature,name;std::getline(rows,signature);
         if(signature!="WOHSEEN1")throw mahoyo::vm::Error("Invalid image-unlock database");
-        while(rows>>std::quoted(name)){if(!safeName(name)||name.find_first_of("\r\n")!=std::string::npos||name.size()>4096)throw mahoyo::vm::Error("Invalid image-unlock name");result.insert(name);}
+        while(rows>>std::quoted(name)){if(!safeName(name)||name.find_first_of("\r\n")!=std::string::npos||name.size()>4096)throw mahoyo::vm::Error("Invalid image-unlock name");auto canonical=mahoyo::extra::galleryImageName(name);result.insert(canonical.empty()?name:canonical);}
         if(!rows.eof())throw mahoyo::vm::Error("Invalid image-unlock database entry");
         return result;
     }
@@ -1398,13 +1400,44 @@ struct Runtime final:mahoyo::vm::Host {
         try{std::ostringstream out;out<<"WOHTROPHY1 "<<trophies.size()<<'\n';for(int id:trophies)out<<id<<'\n';auto text=out.str();mahoyo::save::Document doc;doc.hostExtra.assign(text.begin(),text.end());mahoyo::save::writeAtomic(trophyPath(),doc);trophiesDirty=false;}
         catch(const std::exception& e){notice=std::string("Local trophy persistence: ")+e.what();}
     }
+    void recordSeenImages(const std::set<std::string>& names){
+        auto candidate=seenImages;candidate.insert(names.begin(),names.end());
+        if(candidate.size()==seenImages.size())return;
+        if(!isolatedReplay){std::ostringstream rows;rows<<"WOHSEEN1\n";for(const auto& item:candidate)rows<<std::quoted(item)<<'\n';
+            auto bytes=rows.str();mahoyo::save::Document document;document.hostExtra.assign(bytes.begin(),bytes.end());mahoyo::save::writeAtomic(seenPath(),document);}
+        seenImages.swap(candidate);
+    }
     void recordSeenImage(std::string name){
-        name=lower(name);if(name.rfind("img",0)!=0)return;name+=".mzp";
+        name=lower(name);if(name.rfind("img",0)!=0)return;
+        if(auto canonical=mahoyo::extra::galleryImageName(name);!canonical.empty())name=std::move(canonical);
+        else if(name.size()<4||name.substr(name.size()-4)!=".mzp")name+=".mzp";
         if(!safeName(name)||name.find_first_of("\r\n")!=std::string::npos||name.size()>4096)throw mahoyo::vm::Error("Invalid image-unlock name");
-        if(seenImages.count(name))return;
-        if(isolatedReplay){seenImages.insert(name);return;}
-        auto candidate=seenImages;candidate.insert(name);std::ostringstream rows;rows<<"WOHSEEN1\n";for(const auto& item:candidate)rows<<std::quoted(item)<<'\n';
-        auto bytes=rows.str();mahoyo::save::Document document;document.hostExtra.assign(bytes.begin(),bytes.end());mahoyo::save::writeAtomic(seenPath(),document);seenImages.swap(candidate);
+        if(!seenImages.count(name))recordSeenImages({name});
+    }
+    // Supplement the script's 0x228 events with catalog images in a stable
+    // gameplay scene. Never use the prefetch inventory or gallery viewer.
+    void collectPresentedGalleryImages(){
+        if(isolatedReplay||mode!="play"||!machine||paused||!error.empty()||opening.active()||transition.active||nextSceneActive||
+           (wait!="input"&&wait!="frame"&&wait!="animation"&&wait!="end"))return;
+        if(!galleryCatalog){if(galleryAutoCatalogAttempted)return;galleryAutoCatalogAttempted=true;
+            try{galleryData();}catch(const std::exception&){return;}}
+        std::set<std::string> fresh;
+        for(const auto& pair:layers){const auto& source=pair.second;
+            // Exact catalog resource only: never infer all sibling variants.
+            if(!galleryCatalog->imageNames.count(source.image)||seenImages.count(source.image))continue;
+            auto l=source;
+            if(!l.enabled||l.kind=="ui"||alphaRules.contains(l.id)||l.alpha<=.01||l.w<=0||l.h<=0)continue;
+            bool visible=true;std::set<int> visited{l.id};
+            for(int parent=l.parent;parent>=0;){auto it=layers.find(parent);if(it==layers.end()||!visited.insert(parent).second||!it->second.enabled||alphaRules.contains(parent)||it->second.alpha<=.01){visible=false;break;}parent=it->second.parent;}
+            if(!visible)continue;applyOutputParents(l);applyOutputShakes(l);
+            if(l.x+l.w<=0||l.y+l.h<=0||l.x>=1920||l.y>=1080)continue;
+            // Avoid counting a CG hidden behind an opaque full-screen color layer.
+            for(const auto& other:layers){auto cover=other.second;if(!cover.enabled||cover.color.empty()||cover.parent>=0||cover.rotation!=0||cover.blend!=0||alphaRules.opacity(cover.id,cover.alpha)<.999||
+                (cover.z<l.z||(cover.z==l.z&&cover.id<=l.id)))continue;
+                applyOutputShakes(cover);if(cover.x<=0&&cover.y<=0&&cover.x+cover.w>=1920&&cover.y+cover.h>=1080){visible=false;break;}}
+            if(visible)fresh.insert(l.image);
+        }
+        if(!fresh.empty())try{recordSeenImages(fresh);}catch(const std::exception& e){notice=std::string("CG progress persistence: ")+e.what();}
     }
     void saveGame(int slot,bool bookmark=false,bool quick=false) {
         if(isolatedReplay)throw mahoyo::save::Error("Replay cannot write save slots");
@@ -2146,7 +2179,7 @@ struct Runtime final:mahoyo::vm::Host {
         effectBaseBeforePendingEdits=std::move(nextBeforeEdits);pendingEffectCaptures=std::move(nextCaptures);
         table=std::move(nextTable);paragraph=std::move(nextParagraph);history=std::move(nextHistory);reveal.remap(paragraph,tick);readFade.clear();
         paragraphItalic=mahoyo::text::endingItalic(paragraph);historyChanged();resetHistorySession();preloadsDirty=true;
-        archiveCatalog.reset();galleryCatalog.reset();musicCatalog.reset();pendingLanguage.clear();currentReadPoint.clear();if(readSkipHeld){readSkipHeld=false;skipping=false;}stopNextScene();clearSceneHistory();
+        archiveCatalog.reset();galleryCatalog.reset();galleryAutoCatalogAttempted=false;musicCatalog.reset();pendingLanguage.clear();currentReadPoint.clear();if(readSkipHeld){readSkipHeld=false;skipping=false;}stopNextScene();clearSceneHistory();
     }
     void applyPendingLanguage(){
         try{applyPendingLanguageUnchecked();}
@@ -2160,7 +2193,7 @@ struct Runtime final:mahoyo::vm::Host {
             if(nextSceneActive&&(type=="pause"||type=="title"||type=="history"||type=="hide"||type=="auto"||type=="skip"||type=="readSkip"||type=="language"||type=="action"||type=="load"||type=="quickLoad"||type=="bookmarkLoad"||type=="save"||type=="quickSave"||type=="bookmarkSave"))stopNextScene();
 #endif
             if(type=="storyUnlock"){
-                if(mode=="title"&&(payload=="0"||payload=="1")){storyUnlockOverride=payload=="1";notice.clear();}else notice="Story unlock requires title and a valid setting.";
+                if(mode=="title"&&(payload=="0"||payload=="1")){storyUnlockOverride=payload=="1";notice.clear();}else notice="Extra unlock requires title and a valid setting.";
                 ++version;return;
             }
             if(type=="language"){notice.clear();if(!mahoyo::language::supported(languageAssets.edition(),payload)){pendingLanguage.clear();notice="Language not available in this edition.";}else{pendingLanguage=payload;applyPendingLanguage();}++version;return;}
@@ -2383,6 +2416,7 @@ struct Runtime final:mahoyo::vm::Host {
         } // advisory only; never fail the game snapshot
     }
     std::string snapshot(bool historyPreview=false) {
+        if(!historyPreview)collectPresentedGalleryImages();
 #ifdef WOH_SCENE_HISTORY_DIAGNOSTICS
         if(!historyPreview)captureSceneCheckpoint();
 #endif

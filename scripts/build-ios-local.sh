@@ -20,7 +20,12 @@ cmake -S ios -B "$build" -G Xcode \
   -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
 cmake --build "$build" --config Release --target MahoyoIOS
 app=$(find "$build" -type d -name MahoyoIOS.app -print -quit)
-test -n "$app" && test -f "$app/MahoyoIOS" && test -s "$app/SceneShaders.metallib" && test -s "$app/steam11-source-profile.json" && test -s "$app/capstone-LICENSE.txt" && test -s "$app/capstone-LLVM-LICENSE.txt"
+test -n "$app"
+test -f "$app/MahoyoIOS"
+test -s "$app/SceneShaders.metallib"
+test -s "$app/steam11-source-profile.json"
+test -s "$app/capstone-LICENSE.txt"
+test -s "$app/capstone-LLVM-LICENSE.txt"
 # Verify the display name and compiled primary icon before packaging.
 if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜' ]]; then
   echo 'Unexpected app display name' >&2

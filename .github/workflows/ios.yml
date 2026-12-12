@@ -21,111 +21,6 @@ jobs:
           { xcodebuild -version; cmake --version; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk iphoneos --find metal; xcrun --sdk iphoneos --find metallib; } 2>&1 | tee toolchain.log
           xcrun --sdk iphoneos --find metal
           xcrun --sdk iphoneos --find metallib
-      - name: Verify host CMake configuration (v0.28)
-        shell: bash
-        run: |
-          set -o pipefail
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' ios/Info.plist
-          shasum -a 256 CMakeLists.txt runtime/CMakeLists.txt runtime/vm/CMakeLists.txt .github/workflows/ios.yml
-          cmake -S . -B host-build -DCMAKE_BUILD_TYPE=Release -DWOH_EXPERIMENTAL_JIT=ON 2>&1 | tee host-configure.log
-      - name: Verify interpreter fallback and Runtime integration
-        shell: bash
-        run: |
-          set -o pipefail
-          cmake --build host-build --target mahoyo_jit_tests mahoyo_runtime_api_tests --parallel 2 2>&1 | tee host-build.log
-          ctest --test-dir host-build -R "mahoyo_(jit|runtime_api)_tests" --output-on-failure 2>&1 | tee host-test.log
-      - name: Verify raw Steam installer and bounded x86 reader
-        run: |
-          cmake -S ios/raw-install-tests -B raw-install-build -DCMAKE_BUILD_TYPE=Release
-          cmake --build raw-install-build --parallel 3
-          ctest --test-dir raw-install-build --output-on-failure
-      - name: Verify native decoder against synthetic PCM loop fixture
-        run: |
-          cmake -S ios/codec-tests -B codec-build -DCMAKE_BUILD_TYPE=Release
-          cmake --build codec-build --parallel 2
-          ctest --test-dir codec-build --output-on-failure
-      - name: Verify portable Metal formulas
-        run: |
-          clang++ -std=c++17 -O2 ios/MetalMathTests.cpp -o /tmp/woh-metal-math
-          /tmp/woh-metal-math
-          clang++ -std=c++17 -O2 ios/AdvancedRenderTests.cpp -o /tmp/woh-advanced-render
-          /tmp/woh-advanced-render
-      - name: Verify native particle geometry
-        run: |
-          clang++ -std=c++17 -O2 ios/ParticleGeometryTests.cpp -o /tmp/woh-particle-geometry
-          /tmp/woh-particle-geometry
-      - name: Compare local effects with Android Java fixtures
-        run: |
-          clang++ -std=c++17 -O2 -ffp-contract=off ios/LocalEffectTests.cpp -o /tmp/woh-local-effects
-          /tmp/woh-local-effects ios/LocalEffectReference.csv
-      - name: Compare window and Noise85 math with Android Java fixtures
-        run: |
-          clang++ -std=c++17 -O2 -ffp-contract=off ios/WindowRenderTests.cpp -o /tmp/woh-window-render
-          /tmp/woh-window-render ios/WindowReference.csv
-      - name: Verify history frontend and WIK image/grid rules
-        run: |
-          clang++ -std=c++17 -O2 ios/HistoryFrontendTests.cpp -o /tmp/woh-history
-          /tmp/woh-history
-      - name: Verify centered game canvas and original dialogue ornament
-        run: |
-          clang++ -std=c++17 -O2 ios/GameCanvasTests.cpp -o /tmp/woh-game-canvas
-          /tmp/woh-game-canvas
-          clang++ -std=c++17 -O2 ios/PCChoiceLayoutTests.cpp -o /tmp/woh-pc-choice
-          /tmp/woh-pc-choice ios/reference/PCChoiceGeometry.tsv
-          clang++ -std=c++17 -O2 -Iruntime tests/teatime_tests.cpp runtime/teatime.cpp -o /tmp/woh-teatime
-          /tmp/woh-teatime
-          clang++ -std=c++17 -O2 ios/PCMenuLayoutTests.cpp -o /tmp/woh-pc-menu
-          /tmp/woh-pc-menu
-          clang++ -std=c++17 -O2 ios/ToolsDrawerTests.cpp -o /tmp/woh-tools-drawer
-          /tmp/woh-tools-drawer
-          clang++ -std=c++17 -O2 ios/PCMenuMotionTests.cpp -o /tmp/woh-pc-menu-motion
-          /tmp/woh-pc-menu-motion
-          clang++ -std=c++17 -O2 ios/PCSystemMenuTests.cpp -o /tmp/woh-pc-system-menu
-          /tmp/woh-pc-system-menu
-          clang++ -std=c++17 -O2 ios/PCFrontendLayoutTests.cpp -o /tmp/woh-pc-frontend
-          /tmp/woh-pc-frontend
-          clang++ -std=c++17 -O2 ios/ArchiveShelfTests.cpp -o /tmp/woh-archive-shelf
-          /tmp/woh-archive-shelf
-          clang++ -std=c++17 -O2 ios/PCFrontendSpritesTests.cpp -o /tmp/woh-pc-frontend-sprites
-          /tmp/woh-pc-frontend-sprites
-          clang++ -std=c++17 -O2 ios/DialogueFrameTests.cpp -o /tmp/woh-dialogue-frame
-          /tmp/woh-dialogue-frame
-      - name: Verify reading panel, status icons and capture guards
-        run: |
-          for test in ReadingPanel ReadingMode ReadingCursor CaptureFrame; do
-            clang++ -std=c++17 -O2 "ios/${test}Tests.cpp" -o "/tmp/woh-${test}"
-            "/tmp/woh-${test}"
-          done
-      - name: Verify inactive frontend panel cleanup
-        run: |
-          clang++ -std=c++17 -O2 ios/FrontendUpdatePolicyTests.cpp -o /tmp/woh-frontend-update
-          /tmp/woh-frontend-update
-      - name: Verify GPU atlas and raster tile bounds
-        run: |
-          for test in GPUTextAtlas GlyphRaster; do
-            clang++ -std=c++17 -O2 "ios/${test}Tests.cpp" -o "/tmp/woh-${test}"
-            "/tmp/woh-${test}"
-          done
-      - name: Verify native text parser and Ruby layout
-        run: |
-          clang++ -std=c++17 -O2 ios/NativeTextTests.cpp -o /tmp/woh-native-text
-          /tmp/woh-native-text ios/TextReference.tsv
-      - name: Verify Extra menu boundaries
-        run: |
-          clang++ -std=c++17 -O2 ios/ExtraFrontendTests.cpp -o /tmp/woh-extra
-          /tmp/woh-extra
-      - name: Verify settings and window wave contexts
-        run: |
-          clang++ -std=c++17 -O2 ios/SettingsMathTests.cpp -o /tmp/woh-settings
-          /tmp/woh-settings
-          clang++ -std=c++17 -O2 -ffp-contract=off ios/WindowWaveTests.cpp -o /tmp/woh-window-wave
-          /tmp/woh-window-wave
-      - name: Verify HFA import and video extraction
-        run: |
-          clang++ -std=c++17 -O2 -Iios -Iruntime ios/ImportMovieTests.cpp ios/PackedAssets.cpp runtime/asset_codecs.cpp -o /tmp/woh-import-movie
-          /tmp/woh-import-movie
-          clang++ -std=c++17 -O2 -Iios -Iruntime ios/PackedAssetsTests.cpp ios/PackedAssets.cpp runtime/asset_codecs.cpp -o /tmp/woh-import-packed
-          /tmp/woh-import-packed
       - name: Configure
         shell: bash
         run: |
@@ -144,7 +39,12 @@ jobs:
       - name: Package unsigned preview IPA
         run: |
           app=$(find build -type d -name MahoyoIOS.app -print -quit)
-          test -n "$app" && test -f "$app/MahoyoIOS" && test -s "$app/SceneShaders.metallib" && test -s "$app/steam11-source-profile.json" && test -s "$app/capstone-LICENSE.txt" && test -s "$app/capstone-LLVM-LICENSE.txt"
+          test -n "$app"
+          test -f "$app/MahoyoIOS"
+          test -s "$app/SceneShaders.metallib"
+          test -s "$app/steam11-source-profile.json"
+          test -s "$app/capstone-LICENSE.txt"
+          test -s "$app/capstone-LLVM-LICENSE.txt"
           # Verify the display name and compiled primary icon before packaging.
           if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜' ]]; then
             echo 'Unexpected app display name' >&2
@@ -179,10 +79,4 @@ jobs:
             ios-build.xcresult/
             build.log
             configure.log
-            host-configure.log
-            host-build.log
-            host-test.log
-            host-build/Testing/Temporary/LastTest.log
-            codec-build/Testing/Temporary/LastTest.log
-            raw-install-build/Testing/Temporary/LastTest.log
           if-no-files-found: warn
