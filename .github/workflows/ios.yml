@@ -145,6 +145,14 @@ jobs:
         run: |
           app=$(find build -type d -name MahoyoIOS.app -print -quit)
           test -n "$app" && test -f "$app/MahoyoIOS" && test -s "$app/SceneShaders.metallib" && test -s "$app/steam11-source-profile.json" && test -s "$app/capstone-LICENSE.txt" && test -s "$app/capstone-LLVM-LICENSE.txt"
+          # Verify the built bundle, not just the source plist.
+          for key in GCSupportsGameMode LSSupportsGameMode; do
+            value=$(/usr/bin/plutil -extract "$key" raw -expect bool -o - "$app/Info.plist") || exit 1
+            if [[ "$value" != true ]]; then
+              echo "Game Mode configuration missing or disabled: $key" >&2
+              exit 1
+            fi
+          done
           mkdir -p Payload
           ditto "$app" Payload/MahoyoIOS.app
           cp LICENSE Payload/MahoyoIOS.app/UPSTREAM-LICENSE.txt
