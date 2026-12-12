@@ -59,9 +59,11 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
    if(sx<0.f||sx>=1920.f)return float4(0.f);
    return image.sample(linearSampler,float2(sx/1920.f,pixel.y/1080.f));
  }
- if(p.kind==1||p.kind==2){ // opaque frame, crossfade, or original red-channel rule
+ if(p.kind==16)return image.read(uint2(in.position.xy)); // exact same-size opaque cached base
+ if(p.kind==1)return float4(image.sample(linearSampler,in.uv).rgb*p.opacity,p.opacity);
+ if(p.kind==2){ // original red-channel rule
    float4 rule=palette.sample(nearestSampler,in.uv);float red=p.premultiplied&&rule.a>0.f?clamp(rule.r/rule.a,0.f,1.f):rule.r;
-   float a=p.kind==2?woh_ios::ruleAlpha(red,p.progress,p.strength):p.opacity;
+   float a=woh_ios::ruleAlpha(red,p.progress,p.strength);
    return float4(image.sample(linearSampler,in.uv).rgb*a,a);
  }
  float2 size=float2(image.get_width(),image.get_height());

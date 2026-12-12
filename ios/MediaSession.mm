@@ -46,6 +46,8 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
     NSDictionary<NSString *,NSNumber *> *_volumeSettings; float _historyBaseGain,_movieBaseGain; int _historyActorSlot;
     NSURL *_root; NSDictionary *_files; NSString *_language;
     NSMutableArray *_systemPlayers; NSUInteger _systemSlot; CFTimeInterval _lastSystemSoundTime; NSInteger _lastSystemSoundID; BOOL _systemSoundSuspended;
+    woh_ios::FrontendTiming _enginePrewarmTiming;
+    NSUInteger _enginePrewarmFailures;
     AVAudioEngine *_engine; std::unique_ptr<woh_ios::PackedAssets> _packed;
     NSMutableDictionary<NSString *,AudioTrack *> *_tracks;
     NSString *_historyPair; NSArray<NSDictionary *> *_historyClips; NSUInteger _historyIndex;
@@ -84,7 +86,16 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
         NSString *legacy=audio?[[ @"audio-ios/" stringByAppendingString:name] stringByAppendingString:@".m4a"]:expected;
         if((!audio&&!video)||[name hasPrefix:@"."]||[name rangeOfCharacterFromSet:safe.invertedSet].location!=NSNotFound||(![value isEqual:expected]&&![value isEqual:legacy])){if(error)*error=[NSError errorWithDomain:@"MahoyoMedia" code:2 userInfo:@{NSLocalizedDescriptionKey:@"Unsafe media map"}];return NO;}}
     try{_packed=std::make_unique<woh_ios::PackedAssets>(std::filesystem::path([root URLByAppendingPathComponent:@"archives"].fileSystemRepresentation));}catch(const std::exception& e){if(error)*error=[NSError errorWithDomain:@"MahoyoMedia" code:3 userInfo:@{NSLocalizedDescriptionKey:[NSString stringWithUTF8String:e.what()]}];return NO;}
-    _engine=[AVAudioEngine new];_root=root;_files=manifest;_language=@"ja";[self setSuspended:NO];return YES;
+    _engine=[AVAudioEngine new];_root=root;_files=manifest;_language=@"ja";[self setSuspended:NO];
+    // Pay the first engine startup cost at resource open, before story frames.
+    // No dummy audio, no worker graph mutation. Failure is nonfatal.
+    if([self allowed]&&UIApplication.sharedApplication.applicationState!=UIApplicationStateBackground&&![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableAudioEnginePrewarm"]){
+        CFTimeInterval started=CACurrentMediaTime();BOOL ok=NO;
+        @try { (void)_engine.mainMixerNode;[_engine prepare];if(_engine.isRunning)ok=YES;else ok=[_engine startAndReturnError:NULL]; }
+        @catch(NSException *exception){NSLog(@"Mahoyo audio prewarm: %@",exception.reason);}
+        _enginePrewarmTiming.add((CACurrentMediaTime()-started)*1000.);if(!ok)++_enginePrewarmFailures;
+    }
+    return YES;
 }
 - (NSString *)mediaName:(NSString *)path {
     NSString *name=path.lowercaseString;if(name.length>=10&&[name hasPrefix:@"audio/"]&&[name hasSuffix:@".ogg"])name=[name substringWithRange:NSMakeRange(6,name.length-10)];else if([name hasPrefix:@"video/"])name=[name substringFromIndex:6];
@@ -239,6 +250,7 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
  AudioTrack *voice=_tracks[@"voice"];
  base=[base stringByAppendingFormat:@"\nVoice async: %@ / queued %lu / ready %lu / cancelled %lu / failed %lu / pending %@; worker avg/peak %.2f/%.2f ms; main attach avg/peak %.2f/%.2f ms; ready latency avg/peak %.2f/%.2f ms; main start avg/peak %.2f/%.2f ms",[NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableAsyncVoice"]?@"off":@"on",(unsigned long)_voiceQueued,(unsigned long)_voiceReady,(unsigned long)_voiceCancelled,(unsigned long)_voiceFailed,(voice&&voice->preparation)?@"yes":@"no",_voiceWorkerTiming.average(),_voiceWorkerTiming.peak,_voiceAttachTiming.average(),_voiceAttachTiming.peak,_voiceLatencyTiming.average(),_voiceLatencyTiming.peak,_voiceStartTiming.average(),_voiceStartTiming.peak];
  base=[base stringByAppendingFormat:@"\n%@",[VorbisPlayer refillPerformanceDiagnostic]];
+ base=[base stringByAppendingFormat:@"\nAudio engine prewarm: %llu / avg %.2f ms / peak %.2f ms / failed %lu / running %@",(unsigned long long)_enginePrewarmTiming.count,_enginePrewarmTiming.average(),_enginePrewarmTiming.peak,(unsigned long)_enginePrewarmFailures,_engine.isRunning?@"yes":@"no"];
  AVPlayerItem *item=_movie.currentItem;NSString *movieLine=@"Movie playback: inactive / surface AVPlayerLayer / independent from SceneView render resolution";
  if(_movie&&item){
   NSString *itemStatus=item.status==AVPlayerItemStatusReadyToPlay?@"ready":item.status==AVPlayerItemStatusFailed?@"failed":@"loading";
@@ -261,6 +273,6 @@ static uint64_t Millis(CMTime t){double s=CMTimeGetSeconds(t);return std::isfini
         [player seekToTime:CMTimeMake((int64_t)MIN(_seekTarget,_movieDuration),1000) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL done){dispatch_async(dispatch_get_main_queue(),^{MediaSession *s=weakSelf;if(!s||s->_movie!=player||s->_seekActive!=serial)return;s->_seeking=NO;if(!done){[s movieError:@"Movie seek failed"];return;}s->_seekDone=serial;if(serial==s->_seekRequested)[s emitMovie:@"movieSeeked" payload:[s moviePayload]];});}];return;}
     [self syncPlayback];if(!_seeking&&!_moviePaused&&_seekDone==_seekRequested&&time-_lastPosition>=0.1){_lastPosition=time;[self emitMovie:@"moviePosition" payload:[self moviePayload]];}
 }
-- (void)close {++_generation;[self clearSystemSounds];[self cancelHistory];[self stopMovie];[self clearRetiring];for(AudioTrack *t in _tracks.allValues){[self cancelPreparation:t];[t.player stop];}[_tracks removeAllObjects];[_engine stop];_engine=nil;_packed.reset();_root=nil;_files=nil;_lastPoll=0;_bgmDuck=woh_ios::BgmDuck{};_audioSetupTiming={};_audioPlayTiming={};_audioSetupPeakChannel=nil;_audioPlayPeakChannel=nil;_bgmWorkerTiming={};_bgmAttachTiming={};_bgmLatencyTiming={};_bgmStartTiming={};_bgmQueued=_bgmReady=_bgmCancelled=_bgmFailed=0;_voiceQueued=_voiceReady=_voiceCancelled=_voiceFailed=0;_voiceWorkerTiming={};_voiceAttachTiming={};_voiceLatencyTiming={};_voiceStartTiming={};}
+- (void)close {++_generation;[self clearSystemSounds];[self cancelHistory];[self stopMovie];[self clearRetiring];for(AudioTrack *t in _tracks.allValues){[self cancelPreparation:t];[t.player stop];}[_tracks removeAllObjects];[_engine stop];_engine=nil;_enginePrewarmTiming={};_enginePrewarmFailures=0;_packed.reset();_root=nil;_files=nil;_lastPoll=0;_bgmDuck=woh_ios::BgmDuck{};_audioSetupTiming={};_audioPlayTiming={};_audioSetupPeakChannel=nil;_audioPlayPeakChannel=nil;_bgmWorkerTiming={};_bgmAttachTiming={};_bgmLatencyTiming={};_bgmStartTiming={};_bgmQueued=_bgmReady=_bgmCancelled=_bgmFailed=0;_voiceQueued=_voiceReady=_voiceCancelled=_voiceFailed=0;_voiceWorkerTiming={};_voiceAttachTiming={};_voiceLatencyTiming={};_voiceStartTiming={};}
 - (void)dealloc {if(_interruptObserver)[NSNotificationCenter.defaultCenter removeObserver:_interruptObserver];[self close];}
 @end

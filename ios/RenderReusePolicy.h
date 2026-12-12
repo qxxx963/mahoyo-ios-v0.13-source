@@ -1,5 +1,7 @@
 #pragma once
 #include <cmath>
+#include <algorithm>
+#include <cstddef>
 namespace woh_ios::render_reuse {
 // Particle family objects are present even when the effect is idle. Unknown
 // or malformed families must not bypass the renderer's resource handling.
@@ -11,6 +13,21 @@ inline bool familyBlocks(bool valid,bool active,bool pending,bool resources,bool
 inline bool layerBlocks(bool valid,bool window,bool child,bool wave,bool noise,bool rule,bool decimal,bool callback,bool extended){
  return !valid||wave||noise||rule||decimal||callback||(!extended&&(window||child));
 }
+// Exact original draw order: drawParticles uses priority < root z.
+inline bool suffixParticle(double priority,double lastRootZ){return std::isfinite(lastRootZ)&&(priority==22576||priority==22577)&&priority>=lastRootZ;}
 // Integer translations preserve the original raster's pixel phase.
 inline bool exactScroll(double offset){return std::isfinite(offset)&&offset>=0&&std::floor(offset)==offset;}
+// Vertex coordinates are normalized device coordinates. Full-sized source
+// texture remains unchanged; guard against linear filtering and raster edges.
+struct PixelBounds {std::size_t x=0,y=0,w=0,h=0;bool valid=false;};
+template<class Vertices> inline PixelBounds guardedBounds(const Vertices& vertices,std::size_t w,std::size_t h,std::size_t sourceW,std::size_t sourceH){
+ if(vertices.empty()||!w||!h||!sourceW||!sourceH)return {};
+ double minX=1,maxX=-1,minY=1,maxY=-1;
+ for(const auto& v:vertices){if(!std::isfinite(v.x)||!std::isfinite(v.y))return {};minX=std::min(minX,double(v.x));maxX=std::max(maxX,double(v.x));minY=std::min(minY,double(v.y));maxY=std::max(maxY,double(v.y));}
+ double gx=2.+std::ceil(double(w)/sourceW),gy=2.+std::ceil(double(h)/sourceH);
+ auto clamp=[](double n,std::size_t limit){return std::size_t(std::clamp(n,0.,double(limit)));};
+ auto x0=clamp(std::floor((minX+1)*w/2)-gx,w),x1=clamp(std::ceil((maxX+1)*w/2)+gx,w);
+ auto y0=clamp(std::floor((1-maxY)*h/2)-gy,h),y1=clamp(std::ceil((1-minY)*h/2)+gy,h);
+ if(x1<=x0||y1<=y0)return {};return {x0,y0,x1-x0,y1-y0,true};
+}
 }

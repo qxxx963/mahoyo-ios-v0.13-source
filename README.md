@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 445** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 447** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,27 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 445（Objective-C++ 编译修复）
+## 最新版本：v0.33 Build 447（合并渲染优化）
+
+- 静态图层纹理缓存扩大至最多 4 张 / 32 MiB（逻辑 RGBA 成本），包含尺寸、语言、运行时及完整视觉图层字段，忽略仅用于预读的 `preload` 标记；重复背景或 transitionReady 时才写入，内存警告、资源重载和 GPU 错误清空。保留波动、噪声、遮罩等不安全场景的原路径。
+- 缓存命中时在同一场景 pass 精确读取背景纹理，随后按原顺序绘制文字、粒子及旧画面过渡；可回退独立 blit 和旧过渡 pass。透明文字组只限制最终合成的 scissor，保留完整 1080p 中间纹理、UV 和采样。小图层特殊混合只复制带保护边界的目标区域，复杂全屏效果仍全幅复制。
+- 利用已有两个独立 current 目标，允许首次已写入缓存的合规帧及带文字的安全静态动画参与双帧提交。仍使用同一有序命令队列，最多两帧，所有资源确认、输入、分辨率切换和复杂效果限制继续保留。
+- 在既有 transitionReady 握手阶段优先后台预热已知可见图层、旧画面和遮罩；仅等待正在准备的相关资源，最多 120 ms 的非阻塞准备窗口，超时/内存不足/失败仍使用同步兜底。并非全场景完全异步；可能把部分首帧等待移至过渡前。
+- 增加缓存/非缓存整帧 GPU 耗时、静态帧 GPU 耗时、同步冷加载计时、背景缓存和区域复制统计、合并过渡/文字组计数及预热等待次数。GPU 数据为整条命令缓冲区时间，不是独立 pass 的 GPU 耗时。
+- 保留 Build 446 音频引擎预启动及粒子优化；不改原版分辨率、动画、音乐、存档和解锁功能。需通过完整 Xcode / Metal 云构建与真机画面对比验证。
+
+调试 A/B 开关（NSUserDefaults，默认均为关闭）：`woh.disableInlineBackground`、`woh.disableMergedTransition`、`woh.disableTextGroupScissor`、`woh.disableRegionBlendCopy`、`woh.disableTransitionWarmGate`；原 `woh.disableStaticBackground`、`woh.disableFramePipeline` 仍可关闭对应路径。
+
+### 保留 Build 446 资源、粒子背景及音频预热
+
+- 图片预热支持预算内的 loose PNG（ImageIO 后台解码及 Metal 上传），保留 HFA 后台预热；把明确粒子资源与过渡遮罩加入候选。未完成预热的可见资源仍使用原同步路径，不是完全异步加载。
+- 只在粒子全部位于根图层之后且没有待确认资源时缓存纯图层画面，每帧仍按原顺序绘制粒子和文字。交错粒子、波动、噪声和未审核材质仍走原路径。
+- 将上述安全粒子场景纳入现有符合条件的双帧提交检查，不扩大在途帧数，不解除资源确认、前端、输入、分辨率切换、缓存命中等保护。
+- 资源打开时预启动 AVAudioEngine；不播放静音音轨、不改变音轨调度，失败时由旧播放路径重试。启动开销可能转移到加载页，音轨挂载开销尚未消除。
+- 新增粒子背景命中和音频引擎预热诊断；未验证 iPhone 实际收益。
+- 完整 Xcode / Metal 构建仍需 GitHub Actions 验证。保留 Build 445 编译修复、原有游戏功能、构建脚本和分辨率设置。
+
+### 保留 Build 445 Objective-C++ 编译修复
 
 - 根据 Build 444 的 Xcode 16.4 真机目标云构建日志，修复 `ios/SceneView.mm` 第 205 行 Objective-C++ 实例变量非法 `=0` 初始化，解决随后三个统计变量未声明的连锁错误（共 11 条报错）。
 - 实例变量依靠 Objective-C 对象零初始化，保留原有统计重置逻辑；不关闭粒子实例化，不修改渲染、音频、资源预读及游戏运行逻辑。
