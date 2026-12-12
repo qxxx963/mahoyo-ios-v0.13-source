@@ -202,7 +202,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  id<MTLCommandQueue> _queue;
  id<MTLRenderPipelineState> _scenePSO,_displayPSO,_rawPSO,_particlePSO;
  woh_ios::render_timing::Timing _particleEncode,_transitionEncode;
- NSUInteger _particleSpritesDrawn=0,_particleDrawCalls=0,_particleBatchedSprites=0,_linearFastDraws=0;
+ NSUInteger _particleSpritesDrawn,_particleDrawCalls,_particleBatchedSprites,_linearFastDraws;
  BOOL _fastLinearSampling;
  id<MTLTexture> _current,_old,_destination,_white,_effect,_group;
  NSMutableDictionary<NSString *,WOHNoiseFrame *> *_noiseFrames,*_oldNoiseFrames;

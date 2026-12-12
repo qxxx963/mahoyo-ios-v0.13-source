@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 444** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 445** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,11 +17,17 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 444（构建兼容性增强）
+## 最新版本：v0.33 Build 445（Objective-C++ 编译修复）
+
+- 根据 Build 444 的 Xcode 16.4 真机目标云构建日志，修复 `ios/SceneView.mm` 第 205 行 Objective-C++ 实例变量非法 `=0` 初始化，解决随后三个统计变量未声明的连锁错误（共 11 条报错）。
+- 实例变量依靠 Objective-C 对象零初始化，保留原有统计重置逻辑；不关闭粒子实例化，不修改渲染、音频、资源预读及游戏运行逻辑。
+- 已使用 Clang 对原错误与修正声明进行语法回归验证。完整 Xcode/Metal 编译、IPA 打包和真机性能仍需验证。
+
+### 保留 Build 444 构建兼容性增强
 
 - 保留 Build 443 的运行逻辑及优化。Metal 首先构建实例化粒子着色器；如果失败，尝试只禁用该着色器并重新编译，原逐粒子路径仍可绘制完整特效。若仍失败，构建退出并保留错误日志。
 - GitHub Actions 新增 `legacy_particles` 选项（默认关闭）；本地可设置 `WOH_DISABLE_PARTICLE_SHADER=ON`。失败时 Actions Summary 列出首批工具链、配置及编译错误，完整日志（含打包和 Metal 原始编译日志）仍由 artifact 上传。
-- 此版是预防性构建兼容改进。原失败日志附件无法读取，未确认原始错误；尚未验证 Xcode / Metal 真实编译或真机帧率。
+- Build 444 的兼容回退与诊断仍保留；该次云构建失败的 Objective-C++ 声明问题已在 Build 445 修复。
 
 ### 保留 Build 443 性能改动
 
