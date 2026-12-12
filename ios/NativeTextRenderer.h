@@ -7,7 +7,7 @@ namespace woh_ios { class PackedAssets; }
 // One immutable page atlas. Rects refer to the original 1920x1080 design space.
 @interface WOHTextAtlasGlyph : NSObject
 @property(nonatomic) CGRect destination, source, ink;
-@property(nonatomic) NSInteger start;
+@property(nonatomic) NSInteger start, characters;
 @property(nonatomic) CGFloat baseline, advanceEnd;
 @end
 @interface WOHTextAtlasPage : NSObject

@@ -170,10 +170,11 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
  UIColor *fallback=ItemColor(d[@"color"]);
  const CGFloat pad=ceil(font*.25)+5;
  for(const auto& g:lay.glyphs){
-  if(g.characters!=1||g.token.base.size()!=1)return nil;
-  char16_t ch=g.token.base[0];
-  // Conservative simple BMP scripts only. Complex shaping stays on CoreText.
-  if(!((ch>=0x20&&ch<=0x7e)||(ch>=0x2000&&ch<=0x206f&&ch!=0x200d)||(ch>=0x3000&&ch<=0x30ff&&ch!=0x3099&&ch!=0x309a)||(ch>=0x3400&&ch<=0x9fff)||(ch>=0xff01&&ch<=0xff60)))return nil;
+  // Cache complete ruby words; partial reveal stays on the native path.
+  if(g.characters<1||g.characters>16||g.token.base.size()!=(size_t)g.characters||(g.characters>1&&g.token.reading.value.empty()))return nil;
+  for(char16_t ch:g.token.base){
+   if(!((ch>=0x20&&ch<=0x7e)||(ch>=0x2000&&ch<=0x206f&&ch!=0x200d)||(ch>=0x3000&&ch<=0x30ff&&ch!=0x3099&&ch!=0x309a)||(ch>=0x3400&&ch<=0x9fff)||(ch>=0xff01&&ch<=0xff60)))return nil;
+  }
   int face=g.token.italic?1:0;BOOL ruby=!g.token.reading.value.empty();
   if(ruby&&(g.token.reading.value.size()>32||fabs((double)g.rubyX)>10000||fabs((double)g.rubyY)>10000))return nil;
   CGFloat rw=ruby?Measure(g.token.reading.value,p->faces[2+face],language):0;
@@ -189,10 +190,10 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
   NSArray *tileKey=@[NS(g.token.base),NS(g.token.reading.value),language,@(FontRevision),@(font),@(face),(__bridge id)p->faces[face],(__bridge id)p->faces[2+face],fill,(id)edge?:NSNull.null,@(tw),@(th),@(bx),@(by),@(rx),@(ry)];
   NSValue *slot=slots[tileKey];CGRect source;
   if(slot){source=slot.CGRectValue;++_rasterReused;}
-  else {int ax=0,ay=0;if(!pack.add(tw,th,ax,ay))return nil;source=CGRectMake(ax,ay,tw,th);slots[tileKey]=[NSValue valueWithCGRect:source];}
-  WOHTextAtlasGlyph *rec=[WOHTextAtlasGlyph new];rec.destination=CGRectMake(left,top,tw,th);rec.source=source;rec.start=g.start;rec.baseline=g.baseline;rec.advanceEnd=g.x+g.width;[records addObject:rec];[tileKeys addObject:tileKey];
+  else {int ax=0,ay=0;if(!store&&!pack.add(tw,th,ax,ay))return nil;source=CGRectMake(ax,ay,tw,th);slots[tileKey]=[NSValue valueWithCGRect:source];}
+  WOHTextAtlasGlyph *rec=[WOHTextAtlasGlyph new];rec.destination=CGRectMake(left,top,tw,th);rec.source=source;rec.start=g.start;rec.characters=g.characters;rec.baseline=g.baseline;rec.advanceEnd=g.x+g.width;[records addObject:rec];[tileKeys addObject:tileKey];
  }
- const NSUInteger aw=woh_ios::gpu_text::Packer::side,ah=store?aw:pack.height();if(!pack.height())return nil;
+ const NSUInteger aw=woh_ios::gpu_text::Packer::side,ah=store?aw:pack.height();if(!store&&!pack.height())return nil;
  NSMutableData *pixels=store?nil:[NSMutableData dataWithLength:aw*ah*4];if(!store&&!pixels)return nil;
  NSMutableDictionary<NSArray *,WOHTextAtlasSlot *> *persistentSlots=store?[NSMutableDictionary dictionary]:nil;
  NSMutableDictionary<NSArray *,WOHGlyphRaster *> *pageTiles=[NSMutableDictionary dictionary];
@@ -246,10 +247,11 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
  NSMutableArray<WOHTextAtlasGlyph *> *records=[NSMutableArray array];
  const CGFloat pad=ceil(font*.25)+5;
  for(const auto& g:lay.glyphs){
-  if(g.characters!=1||g.token.base.size()!=1)return nil;
-  char16_t ch=g.token.base[0];
-  // Conservative simple BMP scripts only. Complex shaping stays on CoreText.
-  if(!((ch>=0x20&&ch<=0x7e)||(ch>=0x2000&&ch<=0x206f&&ch!=0x200d)||(ch>=0x3000&&ch<=0x30ff&&ch!=0x3099&&ch!=0x309a)||(ch>=0x3400&&ch<=0x9fff)||(ch>=0xff01&&ch<=0xff60)))return nil;
+  // Cache complete ruby words; partial reveal stays on the native path.
+  if(g.characters<1||g.characters>16||g.token.base.size()!=(size_t)g.characters||(g.characters>1&&g.token.reading.value.empty()))return nil;
+  for(char16_t ch:g.token.base){
+   if(!((ch>=0x20&&ch<=0x7e)||(ch>=0x2000&&ch<=0x206f&&ch!=0x200d)||(ch>=0x3000&&ch<=0x30ff&&ch!=0x3099&&ch!=0x309a)||(ch>=0x3400&&ch<=0x9fff)||(ch>=0xff01&&ch<=0xff60)))return nil;
+  }
   int face=g.token.italic?1:0;BOOL ruby=!g.token.reading.value.empty();
   if(ruby&&(g.token.reading.value.size()>32||fabs((double)g.rubyX)>10000||fabs((double)g.rubyY)>10000))return nil;
   CGFloat rw=ruby?Measure(g.token.reading.value,p->faces[2+face],language):0;
@@ -257,7 +259,7 @@ static void PaintGlyph(CGContextRef ctx,CGImageRef mask,CGRect rect,UIColor *ink
   CGFloat top=floor(y-font*.2+std::min(g.baseline-font*1.4,ruby?g.rubyY-font*.9:g.baseline-font*1.4)-pad),bottom=ceil(y-font*.2+std::max(g.baseline+font*.5,ruby?g.rubyY+font*.4:g.baseline+font*.5)+pad);
   if(!std::isfinite(left)||!std::isfinite(right)||!std::isfinite(top)||!std::isfinite(bottom)||right-left>2048||bottom-top>2048||right<=left||bottom<=top)return nil;
   int ax=0,ay=0,tw=(int)(right-left),th=(int)(bottom-top);if(!pack.add(tw,th,ax,ay))return nil;
-  WOHTextAtlasGlyph *rec=[WOHTextAtlasGlyph new];rec.destination=CGRectMake(left,top,tw,th);rec.source=CGRectMake(ax,ay,tw,th);rec.start=g.start;rec.baseline=g.baseline;rec.advanceEnd=g.x+g.width;[records addObject:rec];
+  WOHTextAtlasGlyph *rec=[WOHTextAtlasGlyph new];rec.destination=CGRectMake(left,top,tw,th);rec.source=CGRectMake(ax,ay,tw,th);rec.start=g.start;rec.characters=g.characters;rec.baseline=g.baseline;rec.advanceEnd=g.x+g.width;[records addObject:rec];
  }
  const NSUInteger aw=woh_ios::gpu_text::Packer::side,ah=pack.height();if(!ah)return nil;
  NSMutableData *pixels=[NSMutableData dataWithLength:aw*ah*4];if(!pixels)return nil;

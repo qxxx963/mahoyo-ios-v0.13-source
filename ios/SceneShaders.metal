@@ -67,6 +67,12 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
  float2 size=float2(image.get_width(),image.get_height());
  int2 lo=int2(floor(p.bounds.xy*size)),hi=int2(floor(p.bounds.zw*size));
  lo=clamp(lo,int2(0),int2(size)-1);hi=clamp(hi,lo,int2(size)-1);
+ // Equivalent clamped bilinear interpolation for plain straight-RGBA layers.
+ // Hardware interpolation may round differently at sub-texel boundaries.
+ if(p.reserved==1&&p.kind==0&&!p.premultiplied&&!p.colorMode&&!p.brightness&&!p.contrast&&!p.pad&&(p.blend==0||p.blend==3)){
+  float4 c=image.sample(linearSampler,clamp(in.uv,(float2(lo)+.5f)/size,(float2(hi)+.5f)/size));
+  float a=c.a*p.tint.a*p.opacity;return float4(clamp(c.rgb*p.tint.rgb,0.f,1.f)*a,a);
+ }
  float2 xy=in.uv*size-.5f;int2 base=int2(floor(xy));float2 f=fract(xy);
  float4 top=mix(sourceTexel(base,lo,hi,p,image,palette),sourceTexel(base+int2(1,0),lo,hi,p,image,palette),f.x);
  float4 bottom=mix(sourceTexel(base+int2(0,1),lo,hi,p,image,palette),sourceTexel(base+int2(1,1),lo,hi,p,image,palette),f.x);
@@ -93,4 +99,22 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
  float3 b=float3(woh_ios::blendChannel(p.blend,d.r,s.r,p.opacity,sa,p.flag),woh_ios::blendChannel(p.blend,d.g,s.g,p.opacity,sa,p.flag),woh_ios::blendChannel(p.blend,d.b,s.b,p.opacity,sa,p.flag));
  if(woh_ios::opaqueBlend(p.blend))return float4(b,1.f);
  return float4(b*a,a);
+}
+
+// Ordered instances of adjacent particles sharing a texture. No sorting or
+// approximated hardware filtering: preserve the legacy straight-alpha math.
+struct ParticleInstance {float4 quad[4];float4 bounds;float4 values;};
+struct ParticleOut {float4 position [[position]];float2 uv;float4 bounds [[flat]];float2 values [[flat]];};
+vertex ParticleOut woh_particle_vertex(uint vid [[vertex_id]],uint iid [[instance_id]],constant ParticleInstance *items [[buffer(0)]]){
+ constant ParticleInstance &p=items[iid];float4 v=p.quad[vid];return {float4(v.xy,0,1),v.zw,p.bounds,p.values.xy};
+}
+float4 particleTexel(texture2d<float> image,int2 xy,int2 lo,int2 hi,bool premultiplied){
+ float4 c=image.read(uint2(clamp(xy,lo,hi)));if(premultiplied)c.rgb=c.a>.000001f?clamp(c.rgb/c.a,0.f,1.f):float3(0.f);return c;
+}
+fragment float4 woh_particle_fragment(ParticleOut in [[stage_in]],texture2d<float> image [[texture(0)]]){
+ float2 size=float2(image.get_width(),image.get_height());int2 lo=clamp(int2(floor(in.bounds.xy*size)),int2(0),int2(size)-1),hi=clamp(int2(floor(in.bounds.zw*size)),lo,int2(size)-1);
+ float2 xy=in.uv*size-.5f;int2 base=int2(floor(xy));float2 f=fract(xy);bool pm=in.values.y!=0.f;
+ float4 top=mix(particleTexel(image,base,lo,hi,pm),particleTexel(image,base+int2(1,0),lo,hi,pm),f.x);
+ float4 bottom=mix(particleTexel(image,base+int2(0,1),lo,hi,pm),particleTexel(image,base+int2(1,1),lo,hi,pm),f.x);
+ float4 c=mix(top,bottom,f.y);float a=c.a*in.values.x;return float4(clamp(c.rgb,0.f,1.f)*a,a);
 }

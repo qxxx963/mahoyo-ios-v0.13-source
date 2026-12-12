@@ -127,6 +127,7 @@ uint32_t Machine::modulePc() const { return modules_.empty()?0:pc_-modules_.at(c
 // values. Opaque operations invalidate snapshot-dependent knowledge. No Host
 // calls, VM execution, or mutation occur here.
 ImageLookaheadScan Machine::upcomingImageScan(const ImageLookaheadSources& initial) const {
+    constexpr unsigned scanLimit=1152, byteLimit=24576, candidateLimit=12;
     ImageLookaheadScan result;
     if(modules_.empty()||currentModule_>=modules_.size()){result.stopReason="no-module";return result;}
     if(flow_!=Flow::Yield){result.stopReason="not-yielded";return result;}
@@ -165,10 +166,10 @@ ImageLookaheadScan Machine::upcomingImageScan(const ImageLookaheadSources& initi
         if(name.front()=='.'||name.find("..")!=std::string::npos){reject("invalid-image-name",at,op);return;}
         const auto dot=name.rfind('.');if(dot==std::string::npos)name+=".mzp";else if(name.substr(dot)!=".mzp"&&name.substr(dot)!=".cbg"){reject("unsupported-extension",at,op);return;}
         images[*id]={name,*x,*y};if(*x||*y){char suffix[32];std::snprintf(suffix,sizeof(suffix),"_%02u_%02u",unsigned(*x),unsigned(*y));name.insert(name.rfind('.'),suffix);}
-        if(std::find(result.names.begin(),result.names.end(),name)==result.names.end()&&result.names.size()<8)result.names.push_back(std::move(name));
+        if(std::find(result.names.begin(),result.names.end(),name)==result.names.end()&&result.names.size()<candidateLimit)result.names.push_back(std::move(name));
     };
     uint32_t at=pc_;
-    for(unsigned i=0;i<768&&m.end-at>=4&&at-pc_<16384&&result.names.size()<8;++i){
+    for(unsigned i=0;i<scanLimit&&m.end-at>=4&&at-pc_<byteLimit&&result.names.size()<candidateLimit;++i){
         auto op=word(arena_,at);unsigned words=1;if(op<=3||op==8||op==9||op==10||op==0x19)words=2;else if(op==0x7b)words=4;else if(op==0x7f)words=3;
         if(op>0xffff||m.end-at<words*4){result.stopReason="invalid-instruction-span";break;}++result.instructionsScanned;auto arg=[&]{return word(arena_,at+4);};
         if(op==0x240||op==0x242){++result.imageOpcodes;imageCall(at,op);}
@@ -193,7 +194,7 @@ ImageLookaheadScan Machine::upcomingImageScan(const ImageLookaheadSources& initi
         else{if(op==0x18||op==0x19||op==0x1a||op==0x1b||op==0x1c||op==0xf0||op==0xf3)++result.controlFlowOpcodes;reset();}
         at+=words*4;
     }
-    if(result.stopReason=="not-scanned"){if(result.names.size()>=8)result.stopReason="candidate-limit";else if(result.instructionsScanned>=768||at-pc_>=16384)result.stopReason="scan-budget";else result.stopReason="module-end";}
+    if(result.stopReason=="not-scanned"){if(result.names.size()>=candidateLimit)result.stopReason="candidate-limit";else if(result.instructionsScanned>=scanLimit||at-pc_>=byteLimit)result.stopReason="scan-budget";else result.stopReason="module-end";}
     return result;
 }
 std::vector<std::string> Machine::upcomingImageNames() const {

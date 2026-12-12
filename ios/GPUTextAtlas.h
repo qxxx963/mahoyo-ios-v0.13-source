@@ -11,6 +11,11 @@ inline Rect intersect(Rect a,Rect b){double x=std::max(a.x,b.x),y=std::max(a.y,b
 inline bool overlaps(Rect a,Rect b){auto q=intersect(a,b);return q.w>0&&q.h>0;}
 inline Rect sourceCrop(Rect dst,Rect src,Rect clipped){if(dst.w<=0||dst.h<=0)return {};return {src.x+(clipped.x-dst.x)*src.w/dst.w,src.y+(clipped.y-dst.y)*src.h/dst.h,clipped.w*src.w/dst.w,clipped.h*src.h/dst.h};}
 inline double revealAlpha(int visible,int start,int next8){return visible>start?1.:visible==start?std::clamp(next8,0,255)/255.:0.;}
+// Whole ruby tiles cannot represent a partially revealed multi-scalar word.
+inline bool clusterNeedsNative(int visible,int start,int characters,int next8){
+ const int64_t delta=int64_t(visible)-start;
+ return characters>1&&delta>=0&&delta<characters&&(delta>0||next8>0);
+}
 // Overlapping translucent spans require an offscreen composite, never
 // per-glyph opacity. Bound full-canvas temporary allocations per frame.
 inline constexpr size_t maxGroupedSpans=4;
