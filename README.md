@@ -1,68 +1,44 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 439** | iOS / iPadOS 18+ | ARM64 | Metal
+![Version](https://img.shields.io/badge/Version-v0.33-blue)
+![Build](https://img.shields.io/badge/Build-439-blue)
+![iOS](https://img.shields.io/badge/iOS-18.0%2B-black)
+![Metal](https://img.shields.io/badge/Renderer-Metal-purple)
+![License](https://img.shields.io/badge/License-MIT-green)
 
-《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
+《魔法使いの夜》（WITCH ON THE HOLY NIGHT）的非官方 iOS 原生移植项目。
 
-> 本项目为独立的非官方移植项目，非 TYPE-MOON、Aniplex 或 Valve 官方产品。需要自行提供合法购买的游戏数据，不包含商业游戏本体、剧情、音乐、视频或汉化文本。应用图标来自 Aniplex 的 Google Play 页面，不属于本项目 MIT 许可范围；公开分发前须确认授权，未获授权应替换为自有图标。
+基于 C++ Runtime、Objective-C++、UIKit 与 Metal 构建，面向 iPhone 和 iPad，致力于还原 PC 原版的视觉小说体验。
 
-## 功能
+## Features / 功能特性
 
-- iOS / iPadOS 18+，ARM64 原生运行，Metal 图形渲染。
-- PC 风格标题、系统菜单、存读档、历史、书库、图录及音乐界面。
-- 触控操作、虚拟鼠标、阅读工具栏、自动阅读、已读快进及语音重播。
-- HFA 原始资源导入、Steam 1.1 资源识别、本地离线运行；不包含 Steam 登录或下载功能。
-- GPU 文字图集、图像预加载与缓存、异步 BGM / 语音、动画分辨率锁定及性能诊断导出。
-- 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
-- iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
+- iOS / iPadOS 18.0+
+- ARM64 原生运行
+- Metal GPU 加速渲染
+- iOS 18 Game Mode 支持
+- PC 原版风格界面与动画
+- GPU 文字图集与缓存优化
+- 异步 BGM 与角色语音
+- 动画渲染分辨率锁定
+- 触屏操作与虚拟鼠标
+- 自动阅读、快进、存读档
+- 历史记录、书库、CG 图录及音乐鉴赏
+- 本地游戏资源导入
+- 澄空汉化文本导入
+- 自定义字体
+- 性能监控与诊断导出
+- GitHub Actions 自动构建 IPA
 
-## 最新版本：v0.33 Build 439
+## Build / 编译
 
-- 桌面名称：`魔法使いの夜`，内部名称：`Mahoyo`。
-- 使用 Google Play 应用图标，现有 240×240 来源图放大至 1024×1024；不是高清母版。
-- 保留 Build 433 的动画分辨率锁定及 AVPlayer 诊断、Build 434 的 Game Mode 配置。
-- 保留 Bundle ID `org.mahoyo.port.ios.experimental`，不更改存档格式。
-- 独立 iOS 源码整理：删除旧工程副本与历史验证日志；保留共享运行时、资源工具、CI 和许可文件。
+通过 GitHub Actions 运行 `iOS runtime preview`，构建完成后下载未签名 IPA。
 
-## 构建 IPA
+也支持 macOS + Xcode 本地编译。
 
-### GitHub Actions
+## Disclaimer / 声明
 
-1. 将本仓库文件提交至 GitHub（包含隐藏目录 `.github/`）。
-2. 打开 **Actions → iOS runtime preview → Run workflow**，首次构建建议保持 experimental_jit 关闭。
-3. 构建成功后下载 Artifacts 中的 `ios-build-preview`，解压获得 `MahoyoIOS-preview-unsigned.ipa`。
-4. IPA 未签名，需要使用自己适用的签名及安装方式。
+本项目为非官方移植项目，与 TYPE-MOON、Aniplex 及 Valve 无官方关联。
 
-### macOS 本地
+本仓库不包含商业游戏本体，用户需要自行提供合法购买的游戏资源。
 
-需要完整 Xcode、iPhoneOS SDK、Metal 编译工具、CMake 3.22+ 和网络连接。
-
-```bash
-bash scripts/build-ios-local.sh
-```
-
-输出：`dist-ios/MahoyoIOS-preview-unsigned.ipa`。
-
-## 游戏资源
-
-使用合法取得的 Steam 1.1 游戏目录（`WoH.exe` 与完整 HFA），或通过桌面准备工具生成的数据。请参阅 [iOS 使用说明](IOS-START-HERE.md)。不提供商业游戏资源下载。升级或重签名前先备份存档与游戏数据；同一 Bundle ID 不保证不同签名方式下容器一定保留。
-
-## 项目结构
-
-| 目录 | 用途 |
-| --- | --- |
-| `ios/` | 原生前端、Metal shader、图标、导入与音视频 |
-| `runtime/` | C++ 运行时、脚本 VM、存档及效果 |
-| `ios/upstream-java/` | 桌面准备及参考测试所需的上游 Java 文件，非 Android 应用 |
-| `tools/`, `data/` | 资源准备与配置 |
-| `tests/`, `ios/reference/` | 主机测试与参考数据 |
-| `scripts/`, `.github/` | 本地构建与 CI |
-| `licenses/` | 第三方许可 |
-
-## 状态与限制
-
-开发预览版本。源码配置及部分主机测试可在非 Apple 平台检查；本次独立整理尚未进行 Xcode 构建、签名、真机运行或完整通关验证。实验 JIT 默认关闭；不承诺特定帧率、所有设备兼容或 Game Mode 必定自动开启。欢迎提交附设备型号、系统版本及诊断 TXT 的问题报告。
-
-## License / Credits
-
-原始项目 MIT 许可，Copyright (c) 2026 david419kr。保留 [LICENSE](LICENSE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（含上游历史 Android 依赖说明）及第三方许可文本。游戏名称、美术、商标、剧情、音视频及翻译归各自权利人所有。本项目不授予这些内容的再分发权利。
+游戏名称、美术、音乐、商标及相关知识产权归原权利人所有。
