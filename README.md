@@ -1,81 +1,68 @@
-![WITCH ON THE HOLY NIGHT on phones, tablets and foldables](assets/various.png)
+# 魔法使いの夜 — Unofficial iOS Port
 
-# WITCH ON THE HOLY NIGHT — Unofficial Android Port
+**v0.33 · Build 439** | iOS / iPadOS 18+ | ARM64 | Metal
 
-English · [한국어](README.ko.md) · [日本語](README.ja.md)
+《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
-A native Android port designed for phones, tablets and foldables across different screen sizes and aspect ratios. **Install your Steam copy directly on your phone, then play completely offline. No PC is required.**
+> 本项目为独立的非官方移植项目，非 TYPE-MOON、Aniplex 或 Valve 官方产品。需要自行提供合法购买的游戏数据，不包含商业游戏本体、剧情、音乐、视频或汉化文本。应用图标来自 Aniplex 的 Google Play 页面，不属于本项目 MIT 许可范围；公开分发前须确认授权，未获授权应替换为自有图标。
 
-This repository and the distributed APK contain none of the original game's image, audio, video, or dialogue data. Game data is downloaded directly through the Steam account of a user who has legitimately purchased the game.
+## 功能
 
-**[Download the latest APK](https://github.com/david419kr/mahoyo-steam-android-port/releases/latest/download/mahoyo-unofficial.apk)**
+- iOS / iPadOS 18+，ARM64 原生运行，Metal 图形渲染。
+- PC 风格标题、系统菜单、存读档、历史、书库、图录及音乐界面。
+- 触控操作、虚拟鼠标、阅读工具栏、自动阅读、已读快进及语音重播。
+- HFA 原始资源导入、Steam 1.1 资源识别、本地离线运行；不包含 Steam 登录或下载功能。
+- GPU 文字图集、图像预加载与缓存、异步 BGM / 语音、动画分辨率锁定及性能诊断导出。
+- 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
+- iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## iOS v0.33 Stage 28 / Build 371 — current source package
+## 最新版本：v0.33 Build 439
 
-This cleaned source archive contains the current iOS port and its shared runtime, plus the upstream Android project. Current: Build 391 adds bounded oversized-image decoding, background visible-image loading, and non-blocking missing-image recovery; see [Build 391 notes](BUILD391-IMAGE-LOADING-RECOVERY.md). Build 387 fixed manual render presets and expanded resource prefetch; see [Build 387 notes](BUILD387-STATIC-RENDER-PREFETCH.md). See [Build 385 optional story unlock](BUILD385-STORY-UNLOCK.md), [Build 384 CHS corpus probes and performance](BUILD384-CORPUS-PERFORMANCE.md), [Build 382 mouse and menu refinements](BUILD382-MOUSE-MENU.md), [Build 381 original bitmap fonts and rule rendering](BUILD381-FONTS-RULES.md), [Build 379 next scene and persistent read progress](BUILD379-SCENE-NAVIGATION-READ-PROGRESS.md), [Build 377 previous checkpoint preview](BUILD377-PREVIOUS-SCENE.md), [Build 376 scene checkpoint diagnostics](BUILD376-SCENE-CHECKPOINTS.md), [Build 375 VM bitmap diagnostics](BUILD375-VM-BITMAP-DIAGNOSTICS.md), [Build 374 continuous rewind notes](BUILD374-CONTINUOUS-REWIND.md), [Build 373 system sound notes](BUILD373-SYSTEM-SOUND.md), [Build 372 rewind notes](BUILD372-READING-REWIND.md), and [Build 371 menu interaction notes](BUILD371-MENU-INTERACTION.md) and [Build 370 virtual mouse notes](BUILD370-VIRTUAL-MOUSE.md) and [Build 369 tea/reading/dialog notes](BUILD369-PC-TEA-READING-DIALOG.md) and [Build 368 history and CG motion notes](BUILD368-PC-HISTORY-CG-MOTION.md). Start with [iOS setup and build instructions (Chinese)](IOS-START-HERE.md) and [Build 367 save/load motion notes](BUILD367-PC-SAVE-MOTION.md) and [Build 366 archive motion notes](BUILD366-ARCHIVE-MOTION.md) and [Build 365 tools drawer notes](BUILD365-TOOLS-DRAWER.md) and [Build 364 PC menu calibration notes](BUILD364-PC-MENU-CALIBRATION.md). [Stage 28 release notes](V033-STAGE28.md) describe the historical base version. The iOS target is ARM64, iOS 18+, and does not include Steam sign-in or downloading. Use your own game resources. Xcode build and device behavior remain unverified.
+- 桌面名称：`魔法使いの夜`，内部名称：`Mahoyo`。
+- 使用 Google Play 应用图标，现有 240×240 来源图放大至 1024×1024；不是高清母版。
+- 保留 Build 433 的动画分辨率锁定及 AVPlayer 诊断、Build 434 的 Game Mode 配置。
+- 保留 Bundle ID `org.mahoyo.port.ios.experimental`，不更改存档格式。
+- 独立 iOS 源码整理：删除旧工程副本与历史验证日志；保留共享运行时、资源工具、CI 和许可文件。
 
-## What you need
+## 构建 IPA
 
-- A Steam account that owns **WITCH ON THE HOLY NIGHT**.
-- A 64-bit ARM Android device running Android 9 or later, with OpenGL ES 3.0.
-- Internet access for sign-in and installation, and about **20 GB of free space** for a direct Steam installation. The app shows the required space.
+### GitHub Actions
 
-### Tested performance
+1. 将本仓库文件提交至 GitHub（包含隐藏目录 `.github/`）。
+2. 打开 **Actions → iOS runtime preview → Run workflow**，首次构建建议保持 experimental_jit 关闭。
+3. 构建成功后下载 Artifacts 中的 `ios-build-preview`，解压获得 `MahoyoIOS-preview-unsigned.ipa`。
+4. IPA 未签名，需要使用自己适用的签名及安装方式。
 
-- Runs smoothly at 60 FPS on a Snapdragon 7 Gen 1 device with 8 GB of RAM.
-- Also confirmed to run on a Dimensity 720 device with 2.5 GB of RAM, but significant frame drops occur on hardware at this level.
+### macOS 本地
 
-These are observations from tested devices, not minimum requirements. Performance may vary by device and scene.
+需要完整 Xcode、iPhoneOS SDK、Metal 编译工具、CMake 3.22+ 和网络连接。
 
-## Install from Steam
+```bash
+bash scripts/build-ios-local.sh
+```
 
-1. Install the APK on your Android device. Allow installation from the app you opened it with if Android asks.
-2. Open the app and sign in to Steam using **Sign in with QR**, or your account name and password with Steam Guard approval.
-3. After ownership verification, choose **Download from Steam**.
-4. Wait for downloading and game-data preparation to finish.
-5. Tap **Play**.
+输出：`dist-ios/MahoyoIOS-preview-unsigned.ipa`。
 
-Once installed, the game works **fully offline**, with no periodic Steam sign-in. If a download is interrupted, sign in again and choose **Download from Steam** to resume.
+## 游戏资源
 
-### Using Steam Mobile on the same phone?
+使用合法取得的 Steam 1.1 游戏目录（`WoH.exe` 与完整 HFA），或通过桌面准备工具生成的数据。请参阅 [iOS 使用说明](IOS-START-HERE.md)。不提供商业游戏资源下载。升级或重签名前先备份存档与游戏数据；同一 Bundle ID 不保证不同签名方式下容器一定保留。
 
-You can display the login QR on another screen:
+## 项目结构
 
-1. Tap **Show QR on another device** and open the displayed address in a browser on a PC, tablet or another phone.
-2. Keep both devices on the same local network: the same Wi-Fi, or a wired connection to the same router.
-3. On your phone, tap **Open Steam authenticator**, scan the QR on the other screen and approve the sign-in.
-
-The QR refreshes automatically. The **?** button next to QR sharing explains the steps in the app.
-
-## Controls
-
-| Gesture | Action |
+| 目录 | 用途 |
 | --- | --- |
-| Tap | Advance text |
-| Two-finger tap | Show or hide the menu |
-| Swipe down | History |
-| Swipe up | Settings |
-| Swipe right | Save |
-| Swipe left | Load |
-| Hold for one second | Skip until you release |
+| `ios/` | 原生前端、Metal shader、图标、导入与音视频 |
+| `runtime/` | C++ 运行时、脚本 VM、存档及效果 |
+| `ios/upstream-java/` | 桌面准备及参考测试所需的上游 Java 文件，非 Android 应用 |
+| `tools/`, `data/` | 资源准备与配置 |
+| `tests/`, `ios/reference/` | 主机测试与参考数据 |
+| `scripts/`, `.github/` | 本地构建与 CI |
+| `licenses/` | 第三方许可 |
 
-Swipe in the opposite direction to close a menu. If dialogue or a menu can scroll, reach the scroll edge before swiping farther. You can reverse a menu-opening swipe to cancel it.
+## 状态与限制
 
-In **Settings → Display**, choose the original 16:9 view (fit the complete image) or an adaptive layout (fill and crop), and full-screen or bottom-panel dialogue. **Automatic** dialogue layout adapts to the available screen space. Text size and margins are adjustable.
+开发预览版本。源码配置及部分主机测试可在非 Apple 平台检查；本次独立整理尚未进行 Xcode 构建、签名、真机运行或完整通关验证。实验 JIT 默认关闭；不承诺特定帧率、所有设备兼容或 Game Mode 必定自动开启。欢迎提交附设备型号、系统版本及诊断 TXT 的问题报告。
 
-In History, use the rewind button and confirm to return to that dialogue scene. History stored in existing saves is supported too. Save files are not overwritten. Restoration may take a moment; if the destination cannot be verified, your current progress is kept.
+## License / Credits
 
-## Updates and save backups
-
-Update checks are enabled by default and run once at launch. Offline checks are silently skipped. You can skip one version or turn notifications off, and use **Settings → Game** to check manually or reset those preferences. Updates come from GitHub releases; the app verifies the APK package and signing certificate before opening Android’s installation confirmation.
-
-Use **Export ZIP** and **Import ZIP** in the Save/Load header to back up manual slots, thumbnails and shared progress. Import uses empty slots first and shows the exact slots to be overwritten if there is not enough room. Image, clear and achievement unlocks are merged; existing settings and navigation state are preserved. Export a ZIP before uninstalling or clearing app storage. Hold an occupied slot to delete only that save and its thumbnail; two irreversible-deletion confirmations are required. Shared progress is kept.
-
-Saves are kept on this device. Uninstalling the app or clearing its storage removes its installed data and saves.
-
-This is an unofficial project, not affiliated with the game’s publisher or Valve. Game files are downloaded using your own Steam account.
-
-## License
-
-Original project source code is [MIT licensed](LICENSE). [Third-party components](THIRD_PARTY_NOTICES.md) retain their own licenses. Game content, translations and the demonstration screenshot are not covered by the project license.
-
+原始项目 MIT 许可，Copyright (c) 2026 david419kr。保留 [LICENSE](LICENSE)、[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（含上游历史 Android 依赖说明）及第三方许可文本。游戏名称、美术、商标、剧情、音视频及翻译归各自权利人所有。本项目不授予这些内容的再分发权利。

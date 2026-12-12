@@ -582,7 +582,7 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
  for(NSUInteger i=0;i<names.count;++i){const auto &t=_uiStages[i];[parts addObject:[NSString stringWithFormat:@"%@: %.2f/%.2f ms (%llu/%llu)",names[i],t.average(),t.peak,(unsigned long long)t.over16,(unsigned long long)t.over50]];}
  return [NSString stringWithFormat:@"Frontend stages avg/peak (>=16.67/>=50ms counts): %@\nFrontend slow updates: %llu / %llu; peak snapshot: %@",[parts componentsJoinedByString:@" / "],(unsigned long long)_uiDuration.over16,(unsigned long long)_uiDuration.over50,_uiPeakSnapshot?:@"—"];
 }
-- (NSString *)toolsDiagnosticText {NSUserDefaults *d=NSUserDefaults.standardUserDefaults;NSDictionary *r=WOHInputModel(_state);return [NSString stringWithFormat:@"Build %@\nScene: %@ / wait: %@ / module: %@ / PC: %@ / line: %@ / textLine: %@ / version: %@\nInput: %@\nCurrent error: %@\nLast blocked advance: %@\nRuntime: %@\nRender: %@\nAssets: %@\nImage loading: %@\n%@\n%@\n%@\nFrontend updates: %lu / avg %.2f ms / peak %.2f ms / skipped choice %lu history %lu\n%@\n%@\nImport: %@\nJIT: %s\nRuntime peak since HUD enabled: %@\n%@",[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"434",_state[@"scene"],_state[@"waiting"],_state[@"module"],_state[@"modulePc"],_state[@"sourceLine"],_state[@"textLine"],_state[@"version"],r,_state[@"error"],_lastBlockedAdvance?:@"",[d stringForKey:@"woh.lastRuntimeDiagnostic"]?:@"",[d stringForKey:@"woh.lastRenderDiagnostic"]?:@"",[d stringForKey:@"woh.lastAssetDiagnostic"]?:@"",[_scene imageLoadDiagnostic],[[_scene sessionPerformanceDiagnostic] stringByAppendingFormat:@"\nDisplayLink requested: %ld Hz (screen maximum %ld Hz)\n%@",(long)_clock.preferredFramesPerSecond,(long)UIScreen.mainScreen.maximumFramesPerSecond,[_scene pipelineTimingDiagnostic]],[_scene textPerformanceDiagnostic],[_runtime performanceDiagnostic],(unsigned long)_uiUpdates,_uiTotalMs/(_uiUpdates?double(_uiUpdates):1.),_uiPeakMs,(unsigned long)_choiceCleanSkips,(unsigned long)_historyCleanSkips,[self frontendTimingDiagnostic],[_media performanceDiagnostic], [d stringForKey:@"woh.lastImportDiagnostic"]?:@"",mahoyo::vm::jit::status(),_perfPeakCommand?:@"—",_perfHUD.text?:@""];}
+- (NSString *)toolsDiagnosticText {NSUserDefaults *d=NSUserDefaults.standardUserDefaults;NSDictionary *r=WOHInputModel(_state);return [NSString stringWithFormat:@"Build %@\nScene: %@ / wait: %@ / module: %@ / PC: %@ / line: %@ / textLine: %@ / version: %@\nInput: %@\nCurrent error: %@\nLast blocked advance: %@\nRuntime: %@\nRender: %@\nAssets: %@\nImage loading: %@\n%@\n%@\n%@\nFrontend updates: %lu / avg %.2f ms / peak %.2f ms / skipped choice %lu history %lu\n%@\n%@\nImport: %@\nJIT: %s\nRuntime peak since HUD enabled: %@\n%@",[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"439",_state[@"scene"],_state[@"waiting"],_state[@"module"],_state[@"modulePc"],_state[@"sourceLine"],_state[@"textLine"],_state[@"version"],r,_state[@"error"],_lastBlockedAdvance?:@"",[d stringForKey:@"woh.lastRuntimeDiagnostic"]?:@"",[d stringForKey:@"woh.lastRenderDiagnostic"]?:@"",[d stringForKey:@"woh.lastAssetDiagnostic"]?:@"",[_scene imageLoadDiagnostic],[[_scene sessionPerformanceDiagnostic] stringByAppendingFormat:@"\nDisplayLink requested: %ld Hz (screen maximum %ld Hz)\n%@",(long)_clock.preferredFramesPerSecond,(long)UIScreen.mainScreen.maximumFramesPerSecond,[_scene pipelineTimingDiagnostic]],[_scene textPerformanceDiagnostic],[_runtime performanceDiagnostic],(unsigned long)_uiUpdates,_uiTotalMs/(_uiUpdates?double(_uiUpdates):1.),_uiPeakMs,(unsigned long)_choiceCleanSkips,(unsigned long)_historyCleanSkips,[self frontendTimingDiagnostic],[_media performanceDiagnostic], [d stringForKey:@"woh.lastImportDiagnostic"]?:@"",mahoyo::vm::jit::status(),_perfPeakCommand?:@"—",_perfHUD.text?:@""];}
 // Write a snapshot before presenting the system share sheet; the temporary URL
 // remains valid until the selected activity completes or the user cancels.
 - (void)showDiagnosticExportError:(NSString *)message {
@@ -599,7 +599,7 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
  formatter.timeZone=[NSTimeZone timeZoneForSecondsFromGMT:0];
  formatter.dateFormat=@"yyyyMMdd-HHmmss-SSS'Z'";
  NSString *stamp=[formatter stringFromDate:[NSDate date]];
- NSString *build=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"434";
+ NSString *build=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"439";
  NSString *name=[NSString stringWithFormat:@"Mahoyo-Build%@-diagnostic-%@.txt",build,stamp];
  NSFileManager *fm=NSFileManager.defaultManager;
  NSURL *directory=[fm.temporaryDirectory URLByAppendingPathComponent:[NSString stringWithFormat:@"woh-diagnostic-%@",[NSUUID UUID].UUIDString] isDirectory:YES];
@@ -637,7 +637,7 @@ static double WOHPhysicalMemoryMiB(){task_vm_info_data_t info={};mach_msg_type_n
   return;
  }
  if(self.presentedViewController)return;
- NSString *build=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"434";
+ NSString *build=[NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleVersion"]?:@"439";
  [self exportDiagnosticText:[NSString stringWithFormat:@"Build %@\n%@",build,detail] sourceView:self.view];
 }
 

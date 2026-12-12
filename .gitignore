@@ -22,6 +22,7 @@ __pycache__/
 *.dll
 *.png
 !/android/app/src/main/res/drawable/launcher_icon.png
+!/ios/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 *.jpg
 *.avif
 *.mp4

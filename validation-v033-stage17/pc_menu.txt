@@ -1,1 +1,0 @@
-Legacy ios/reference/check_pc_menu.py failed at the first resource table assertion for this unpacked PC EXE; do not rely on its old RVAs. Existing menu layout intentionally unchanged.

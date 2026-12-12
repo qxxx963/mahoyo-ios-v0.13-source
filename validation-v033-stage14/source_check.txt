@@ -1,4 +1,0 @@
-Shared confirmation occurrences including helper: 7
-Old history class: 0
-Reset callback wired: True
-Xcode not available; source checks are not UIKit tests.

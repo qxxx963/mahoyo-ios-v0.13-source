@@ -1,1 +1,0 @@
-PC system menu: 6 visible source rows (bookmark row included), normal/disabled bounds, draw anchors and touch mapping passed

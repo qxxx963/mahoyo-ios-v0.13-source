@@ -37,7 +37,9 @@ add_custom_target(woh_metal_shaders DEPENDS "${WOH_METALLIB}")
 set_source_files_properties("${WOH_METALLIB}" PROPERTIES GENERATED TRUE MACOSX_PACKAGE_LOCATION Resources)
 set(WOH_SOURCE_PROFILE "${WOH_UPSTREAM}/data/steam11-source-profile.json")
 set_source_files_properties("${WOH_SOURCE_PROFILE}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-add_executable(MahoyoIOS MACOSX_BUNDLE main.mm PCChoiceView.mm GameOverlay.mm SettingsPanel.mm ExtraPanel.mm RuntimeSession.mm Importer.mm RawInstaller.mm RawAssets.cpp SteamPe.cpp SteamAccessors.cpp SteamMetadata.cpp SteamMessages.cpp SceneView.mm NativeTextRenderer.mm MediaSession.mm PackedAssets.cpp HwRange.cpp VorbisStream.cpp VorbisPlayer.mm ${codec_licenses} "${WOH_METALLIB}" "${WOH_SOURCE_PROFILE}")
+set(WOH_APP_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/Assets.xcassets")
+set_source_files_properties("${WOH_APP_ASSETS}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources XCODE_EXPLICIT_FILE_TYPE folder.assetcatalog)
+add_executable(MahoyoIOS MACOSX_BUNDLE main.mm PCChoiceView.mm GameOverlay.mm SettingsPanel.mm ExtraPanel.mm RuntimeSession.mm Importer.mm RawInstaller.mm RawAssets.cpp SteamPe.cpp SteamAccessors.cpp SteamMetadata.cpp SteamMessages.cpp SceneView.mm NativeTextRenderer.mm MediaSession.mm PackedAssets.cpp HwRange.cpp VorbisStream.cpp VorbisPlayer.mm ${codec_licenses} "${WOH_METALLIB}" "${WOH_SOURCE_PROFILE}" "${WOH_APP_ASSETS}")
 add_dependencies(MahoyoIOS woh_metal_shaders)
 target_compile_features(MahoyoIOS PRIVATE cxx_std_17)
 target_include_directories(MahoyoIOS PRIVATE "${WOH_UPSTREAM}/runtime")
@@ -45,6 +47,7 @@ target_link_libraries(MahoyoIOS PRIVATE woh_runtime woh_vorbis_decoder capstone:
 set_target_properties(MahoyoIOS PROPERTIES
   MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist"
   XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "org.mahoyo.port.ios.experimental"
+  XCODE_ATTRIBUTE_ASSETCATALOG_COMPILER_APPICON_NAME AppIcon
   XCODE_ATTRIBUTE_TARGETED_DEVICE_FAMILY "1,2"
   XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES
   XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO

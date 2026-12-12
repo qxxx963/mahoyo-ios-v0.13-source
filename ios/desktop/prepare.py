@@ -61,7 +61,7 @@ def prepare(source,output,jar,*,metadata_only=False):
     index,_=build_index(source);output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='mahoyo-ios-',dir=output.parent) as temp:
         tmp=Path(temp);game=tmp/'game';game.mkdir();meta=game/'meta';meta.mkdir(); classes=tmp/'classes';classes.mkdir()
-        src=ROOT/'android/app/src/main/java/org/mahoyo/port'
+        src=ROOT/'ios/upstream-java'
         subprocess.run(['javac','-encoding','UTF-8','-cp',str(jar),'-d',str(classes),*[str(src/f'{x}.java') for x in ('SteamPe','SteamAccessors','SteamMetadata')],str(Path(__file__).with_name('MetadataTool.java'))],check=True)
         cmd=['java','-cp',os.pathsep.join([str(classes),str(jar)]),'org.mahoyo.port.MetadataTool']
         subprocess.run(cmd+['resource',str(exe),str(tmp/'messages.raw')],check=True)

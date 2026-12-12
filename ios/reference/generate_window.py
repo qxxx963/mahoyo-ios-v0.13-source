@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import subprocess
 import shutil
 root=Path(__file__).resolve().parents[2]
-up=root/'android/app/src/main/java/org/mahoyo/port'
+up=root/'ios/upstream-java'
 with TemporaryDirectory() as tmp:
     d=Path(tmp); p=d/'org/mahoyo/port'; j=d/'org/json'; p.mkdir(parents=True); j.mkdir(parents=True)
     original=(up/'WindowMask.java').read_text()

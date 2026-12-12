@@ -1,9 +1,0 @@
-# Build 416 — Frontend stage profiling and redundant writes
-
-Based on Build 415. The existing frontend metric is inclusive wall time: it includes scene snapshot/prefetch dispatch, media setup and initial audio decode, panel updates, and floating UI. It is not pure UIKit time. Asynchronous Metal execution and later audio completion/refill callbacks are not measured by this metric. Nested synchronous callbacks can be included; stage peaks may be from different updates.
-
-- Split the frontend callback into six stages, with average/peak milliseconds and counts above the 60 Hz frame budget and 50 ms. Record the slowest callback's snapshot identity and the six timings from that exact callback.
-- Measure story audio setup (packed resource lookup, Vorbis construction and audio node connection) separately from synchronous `play` calls (including initial refill and engine start). Record the channel at each peak. These measurements do not include all later audio callbacks, history playback or system sounds.
-- Avoid writing unchanged audio node volume/pan, unchanged reading button state and already hidden chrome. Skip quick-save file metadata queries in unstable reading states (actual quick-load confirmation retains its original validation). Skip the prefetch memory-headroom query when no candidates exist.
-- Do not change audio buffer count, scheduling, VM, save format, render acknowledgement, GPU paths or visible synchronous image fallback. No changes to the experimental switches.
-- Host checks: FrontendUpdatePolicy (65,536 sequences and timing boundary/reset tests), SettingsMath, ReadingPanel, PerformanceHUDPolicy, ImageTexturePolicy, FramePipeline, PersistentGlyphAtlas, GPUTextAtlas, GlyphRaster: all nine passed with g++ C++17. Existing misleading-indentation warnings in history and glyph tests. Xcode/Objective-C++/Metal compile, full runtime suite and real-device performance remain unverified.

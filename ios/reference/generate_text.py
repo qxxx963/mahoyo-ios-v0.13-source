@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import subprocess
 root=Path(__file__).resolve().parents[2]
-java=(root/'android/app/src/main/java/org/mahoyo/port/TextOverlay.java').read_text()
+java=(root/'ios/upstream-java/TextOverlay.java').read_text()
 classes=java[java.index('    static final class RubyReading {'):java.index('    private static final class Glyph {')]
 reveal=java[java.index('    static String visiblePrefix('):java.index('\n',java.index('    static int rubyVisibleCharacters('))+1]
 harness=r'''

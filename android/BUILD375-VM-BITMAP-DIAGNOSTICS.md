@@ -1,5 +1,0 @@
-# Build 375 — VM execution bitmap diagnostics
-
-Opt-in in-memory observation of completed instruction byte ranges, based on the PC bitmap research. Default OFF (`WOH_EXECUTION_BITMAP_DIAGNOSTICS` CMake option); tests can enable explicitly on Machine. Synchronous non-Halt instructions commit after successful execution; yielding instructions commit on resume. Origin module and consumed operand length are captured before jumps or module replacement. External jumps discard pending observation. Start/load reset observation. ASCII case-folded module names, 4 MiB / 512 entry caps. No save format changes, no read-skip policy changes, no scene navigation buttons enabled. Halt instructions are not recorded; host resume is an approximation of native async completion. No persistence or native PC save compatibility claimed.
-
-Host VM tests: 20 cases, including three new integration cases for yield/resume/load, branches and module calls. Built directly with g++ in both default and diagnostic-enabled configurations. No real script execution traces, full runtime regression, Xcode or device tests in this round.

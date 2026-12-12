@@ -1,6 +1,0 @@
-128 input acknowledgement combinations, input region hold/identity, dock bounds, localized hover atlas passed
-16 modal availability combinations, 63 safe-area drawer/handle layouts passed
-PASS: 1536 title hover boundary samples, disabled/cancelled PC action, tea focus/pressed priority
-7 cursor vertices, 6 invalid canvases, 16 adapter routes, 14 cancelled choices passed
-4000 pointer samples, 16 mode gates, invalid input and native menu hit tests passed
-PASS: 32 capture eligibility combinations, 18 visual/execution identity fields, nonvisual updates ignored

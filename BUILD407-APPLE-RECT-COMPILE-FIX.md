@@ -1,3 +1,0 @@
-# Build 407 — Apple SDK Rect name collision
-
-Based on Build 406. The supplied Xcode 16.4 / iPhoneOS 18.5 build log reports ambiguous Rect in ios/SceneView.mm; Apple MacTypes.h and woh_ios::gpu_text both define Rect. Use a namespace alias and explicitly qualify all GPU text geometry types and helper calls in encodeGPUText. No rendering algorithm changes. GPUTextAtlasTests now simulates the global Apple Rect name. Synchronize the app bundle and diagnostic build numbers to 407. The supplied log terminated at the compiler error limit, so further iOS errors cannot be excluded until Xcode rebuilds. Host tests cannot replace that build.

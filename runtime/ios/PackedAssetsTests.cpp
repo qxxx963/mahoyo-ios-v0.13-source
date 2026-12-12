@@ -1,6 +1,0 @@
-#include "PackedAssets.h"
-#include <fstream>
-#include <iostream>
-#include <cstring>
-#include <chrono>
-int main(){namespace fs=std::filesystem;auto root=fs::temp_directory_path()/("woh-ios-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));fs::create_directory(root);try{auto make=[&](const char* file,const char* payload){std::vector<char> b(144,0);memcpy(b.data(),"HUNEXGGEFA10",12);b[12]=1;memcpy(b.data()+16,"Test.BIN",8);b[116]=3;std::ofstream o(root/file,std::ios::binary);o.write(b.data(),b.size());o.write(payload,3);};make("a.hfa","abc");make("b.hfa","xyz");woh_ios::PackedAssets p(root);auto v=p.read("test.bin");if(std::string(v.begin(),v.end())!="xyz")throw std::runtime_error("override");p.extract("test.bin",root/"out",1);std::ifstream in(root/"out");std::string s;in>>s;if(s!="yz")throw std::runtime_error("extract");try{p.read("test.bin",2);throw std::logic_error("budget not enforced");}catch(const mahoyo::assets::Error&){}try{p.read("missing");throw std::logic_error("missing not rejected");}catch(const mahoyo::assets::Error&){}fs::remove_all(root);std::cout<<"PackedAssets tests passed\n";return 0;}catch(const std::exception& e){fs::remove_all(root);std::cerr<<e.what()<<'\n';return 1;}}

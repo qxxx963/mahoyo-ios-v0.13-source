@@ -13,7 +13,7 @@ with TemporaryDirectory() as tmp:
     port.mkdir(parents=True)
     json.mkdir(parents=True)
     for name in ('WaveMesh.java', 'NoiseClock.java'):
-        shutil.copy(root / 'android/app/src/main/java/org/mahoyo/port' / name, port / name)
+        shutil.copy(root / 'ios/upstream-java' / name, port / name)
     shutil.copy(Path(__file__).with_name('Reference.java'), port / 'Reference.java')
     # Only the unused JSONObject parsing method needs this stub; tests call constructors directly.
     (json / 'JSONObject.java').write_text('package org.json; public class JSONObject { public double optDouble(String k,double d){return d;} public int optInt(String k,int d){return d;} }\n')

@@ -1,1 +1,0 @@
-20 Switch-derived book positions; 80 true-stride crop bounds; dynamic hit widths; 18 gap patches; upper/lower chapter panels; 148 scroll counts and every row-scroll position passed

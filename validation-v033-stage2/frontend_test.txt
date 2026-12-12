@@ -1,6 +1,0 @@
-PC 56 tracks: 24/24/8, exact grid and wrap passed
-v0.21 paged music/Archive/choice and history canvas bounds passed
-120 slots / 6 pages / independent bookmark; verified atlas crop bounds, config tabs, music buttons and slider mapping passed
-PASS: tea atlas crop bounds, native modal and choice scene gates, revision isolation and opacity
-PASS: scene/style gate, 420 gallery positions, 56 playable track positions, page crops, highlights and music controls
-PASS: 1001 slider positions and inverse mapping, subpixel filled rail, UV cell isolation, 120 save slots, aspect fit and invalid sprite rejection

@@ -1,8 +1,0 @@
-# Build 419 — GPU glyph draw batching
-
-Based on Build 418. Only iOS text draw submission changes; VM, audio, glyph atlas and opacity-group composition semantics remain unchanged.
-
-- Original inline draw cap: 252 vertices (42 glyph quads, 4032 bytes).
-- Long spans use one immutable shared Metal buffer per GPU-text invocation, with a 1 MiB cap, 256-byte aligned span offsets, and up to 3840 vertices (640 glyph quads, 60 KiB) per draw. No reuse/mutation of an in-flight buffer. Cached opacity groups are not uploaded. Short spans, over-budget spans and failed allocations use the previous inline path. Group boundaries, original vertices, triangle order, alpha and shader are unchanged.
-- Default-on experimental switch `woh.disableGlyphDrawBatch` restores inline submission. The diagnostic `GPU glyph draws` counts actual glyph draws versus legacy-equivalent draws for exactly the same submitted spans; excludes cursor, backdrop and opacity group composite quads. Allocated MiB is cumulative, not resident memory. Allocation failure count does not include budget exclusions. Counters include attempted encodes, not just completed GPU frames.
-- Host tests: GlyphDrawBatch (16086 cases), GPUTextAtlas (41077 + 20736), GlyphRaster (92565), PersistentGlyphAtlas (144371), FramePipeline, RenderReusePolicy (1350), AudioPreparation (29 + 198), FrontendUpdatePolicy (65536) passed with g++ C++17. Existing GlyphRaster test indentation warning remains. No Xcode/MSL build or device render/audio test, no full runtime regression. Performance improvement unmeasured; buffer allocation may outweigh benefit on some scenes.

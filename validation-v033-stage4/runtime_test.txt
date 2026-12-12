@@ -1,9 +1,0 @@
-Runtime directory unchanged vs stage3.
-Internal ctest changing into directory: /tmp/v033_save_build
-Test project /tmp/v033_save_build
-    Start 14: mahoyo_runtime_api_tests
-1/1 Test #14: mahoyo_runtime_api_tests .........   Passed    4.76 sec
-
-100% tests passed, 0 tests failed out of 1
-
-Total Test time (real) =   4.76 sec

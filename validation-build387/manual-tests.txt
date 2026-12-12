@@ -1,9 +1,0 @@
-Build 387 source review / host verification
-- Fixed render preset model: 1920x1080, 1440x810, 1280x720, 960x540; all remain 16:9.
-- Verified 4-surface RGBA8 memory accounting in RenderResolutionTests.
-- Verified prefetch small-range bounds: 8, 12, 16 allowed; 20 rejected.
-- Verified CMake/Ninja Debug host build and 52/52 CTest suites.
-- Reviewed Metal shader logical-coordinate mapping for native window masks, global raster, local noise/wave and blend-mask coordinates.
-- Apple Metal compiler / Xcode unavailable in this environment; Objective-C++ and MSL changes have not been compiled for iOS.
-- No iPhone performance or thermal measurements; do not infer an FPS gain from host tests.
-- Flower/petal hover marker not modified pending exact asset confirmation.

@@ -1,9 +1,0 @@
-# Build 406 — advisory script image lookahead
-
-- Base: Build 405. Existing visible synchronous image fallback, GPU text and frame pipeline are unchanged.
-- At manual story input waits, a read-only scan of the current CHS module starts at the VM's actual PC. It looks at at most 768 instructions / 16 KiB of linear code, up to 8 unique image names. It recognizes direct constant 0x240/0x242 image commands with explicit variant indices; it does not execute instructions, follow branches, guess inherited variants or scan other modules. Conditional branches may mean a candidate is not used. Dynamic arguments and unrecognized code can yield no hints.
-- Candidates must exist in the prepared image dimensions inventory. Results are cached by module identity, PC, runtime epoch and locale, and exposed as a separate `imageLookahead` field. No save format or original preload hint semantics change.
-- The iOS frontend puts explicit engine hints first; lookahead fills remaining slots of the existing 16-item list (up to 8 speculative candidates). Same serial background decoder, texture budget, safety sampling, and synchronous fallback. Speculative warming skips new work when reported memory headroom is below 256 MiB. The existing memory warning logic remains in effect.
-- Tools drawer: default-on experimental `脚本图片前瞻（试验）` switch disables speculative queue candidates without disabling explicit engine hints. An in-flight worker is not force-cancelled; stale results are discarded by the existing epoch check when candidates change.
-- Copy diagnostic now includes `Lookahead candidates` and combined warm names. These are candidates, not guaranteed completed loads or actual future execution.
-- Linux Debug host CTest: runtime API (including new synthetic fixture), VM behavior, GPU text atlas, glyph raster, frame pipeline: 5/5 passed. No iOS SDK/Xcode or original CHS/HFA game resources were tested; real-game coverage, texture warming, memory and FPS remain unverified.

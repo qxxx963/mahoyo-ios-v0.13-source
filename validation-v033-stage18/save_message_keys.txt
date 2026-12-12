@@ -1,1 +1,0 @@
-SYSMES_SAVE_030 and SYSMES_SAVE_034 present in previously extracted PC TEXT/5 resource; all four locale columns nonempty.

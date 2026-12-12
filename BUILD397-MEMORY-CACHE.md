@@ -1,9 +1,0 @@
-# Build 397 — prefetch cache and memory headroom
-
-- The active iOS frontend (`ios/`) now requests a 256 MiB NSCache cost limit for warmed textures (previously 64 MiB). This is an eviction hint, not a reserved allocation or a hard process limit.
-- Keep the 64 MiB per-image gate, 96 MiB ordinary texture cache, 16 candidate limit, one serial worker, and synchronous visible-image fallback unchanged. The existing memory-warning handler clears caches and invalidates pending warm results.
-- Copied diagnostics include `Memory headroom` from Apple's public `os_proc_available_memory()` API and the configured warm budget. The reported headroom is additional allocatable memory at the instant of sampling, not total installed RAM or a guaranteed future allocation.
-- Optional `ios/IncreasedMemoryLimit.entitlements` requests Apple's public increased-memory-limit capability. For an Xcode-generated project, configure with `-DWOH_INCREASED_MEMORY_LIMIT=ON`, enable signing for the target, choose your team/App ID with the capability and a matching provisioning profile. Alternatively enable Increased Memory Limit in Xcode Signing & Capabilities. The existing unsigned IPA packaging/signing flow is unchanged; this option alone does not sign an IPA or grant the entitlement. A re-signer must preserve the key and use an authorized profile. Account/device/OS support varies. No third-party account-login code or private APIs included.
-- Official references: https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.kernel.increased-memory-limit and https://developer.apple.com/documentation/os/os_proc_available_memory
-- Open source reference: https://github.com/utmapp/UTM/blob/main/Documentation/iOSDevelopment.md
-- Host tests do not verify iOS compilation, signing or physical device memory behavior.

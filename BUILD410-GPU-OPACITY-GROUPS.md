@@ -1,9 +1,0 @@
-# Build 410 — GPU opacity-group composition
-
-Based on Build 409. For overlapping translucent glyphs, draw a contiguous opacity span at unit opacity into a transparent premultiplied RGBA 1920x1080 render target, then composite that span once with its actual alpha. Preserve batch order. Nonoverlapping spans continue through the original direct atlas path. No transition or runtime scheduling changes.
-
-- Cache only successfully completed group textures, keyed by atlas texture identity and clipped vertex geometry; opacity is excluded to reuse the same group during fading. NSCache target: two entries / 16 MiB. Invalidate on font refresh, memory warning, asset root change, or Metal failure; late completions are gated by epoch and generation.
-- At most four overlapping spans per frame; if budget or allocation prevents preparation, retain CPU text fallback. Fresh textures are independent across in-flight frames. Offscreen encoders are ended before the scene encoder resumes with loadAction=Load. If scene encoder cannot resume, report a render error instead of attempting fallback on a missing encoder.
-- Optional GPU opacity-group switch, default on. Disabling restores the overlap rejection behavior of Build 409. Existing GPU atlas and CPU fallback switches remain.
-- Diagnostics: grouped frames, group builds, cache hits and budget. Builds count encoded group passes, not necessarily GPU completions. Cache budget is a target, not an app memory cap. Temporary full-canvas targets may consume up to ~32 MiB per frame (and more across overlapping frames), in addition to cache.
-- Host checks: GPUTextAtlasTests (including 20,736 reference blend math cases), GlyphRasterTests, NativeTextTests, FramePipelineTests, RenderReusePolicyTests, ToolsDrawerTests. These do not exercise Metal rendering or Objective-C++ compilation. Xcode compilation, visual parity and FPS remain unverified.

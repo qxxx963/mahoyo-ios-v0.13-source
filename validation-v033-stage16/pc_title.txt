@@ -1,9 +1,0 @@
-SHA256: 4475cc2f212776868deb6ddd3830390c8693a4172b8835c67608d17ab5463ada
-zc 0x2e43a8 ['title_bg1.cbg', 'title_titlelogo_zc.cbg', 'title_menu_zc.cbg', 'extra_menu_zc.cbg', 'acursor01.cbg', 'title_since.cbg']
-zt 0x2e4568 ['title_bg1.cbg', 'title_titlelogo_zt.cbg', 'title_menu_zt.cbg', 'extra_menu_zt.cbg', 'acursor01.cbg', 'title_since.cbg']
-ja 0x2e4808 ['title_bg1.cbg', 'title_titlelogo_ja.cbg', 'title_menu_ja.cbg', 'extra_menu_ja.cbg', 'acursor01.cbg', 'title_since.cbg']
-en 0x2e4aa8 ['title_bg1.cbg', 'title_titlelogo_en.cbg', 'title_menu_en.cbg', 'extra_menu_en.cbg', 'acursor01.cbg', 'title_since.cbg']
-0x118f4f 41b9e0010000
-0x118f58 c744242054000000
-0x119015 83ed58
-PASS 24 title resource references + 3 instruction checks. These do not prove absolute screen positions.
