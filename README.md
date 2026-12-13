@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 456** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 457** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,14 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 456（灰度材质缓存准入修复）
+## 最新版本：v0.33 Build 457（安全帧调度与精确画面复用）
+
+- Build 456 长测：2493帧、GPU平均17.58ms、动态34.2 FPS、文字渐显33.2 FPS；完整背景命中785/2164，硬件特殊混合1345/1353。累计数据包含不同剧情，不能直接推导稳定60 FPS。
+- 在原双帧批次和同一 Metal 命令队列上，允许未命中背景缓存的普通根层揭示/动画帧重叠；要求同一运行时、语言和动态阶段、无输入握手、无窗口/子层、无粒子/波动/噪声/遮罩、无分辨率调整、无前端与历史捕获，且内存余量至少512 MiB。保留两个提交上限、独立当前目标、在途 glyph 写入保护及 GPU 错误回退。已有缓存转场路径不变。
+- 精确完成画面复用扩展到相同视觉状态的 frame/input 空闲切换及同阶段的揭示/动画；完整背景键、文字内容、窗口透明度和 cursor signature 必须一致，仍正常 present 和 onFrame，转场/动态效果/自动快进不走新增路径。
+- 新增 `Frame scheduling 457`、`uncached overlap frame GPU`、`stable phase reuse frame GPU` 诊断。运行时 `woh.disableUncachedFrameOverlap`、`woh.disableStablePhaseReuse` 可分别关闭新增路径。没有改动 Metal Shader、灰度材质或渲染分辨率。尚未实现完全独立文字合成、后台材质转换或异步冷加载，需实际 Xcode/真机验证。
+
+### 保留 Build 456（灰度材质缓存准入修复）
 
 - Build 455 真机日志：525次灰度手动绘制、525次首次观察、523次候选淘汰、0次转换；动态30.9 FPS，GPU平均29.32ms，灰度手动整帧42.55ms。旧候选保留源纹理并计入64 MiB预算，存在候选循环淘汰。
 - 候选改为128项轻量身份/参数记录，不强持有源图或调色板。弱对象身份表使用递增编号防止地址复用导致错误命中。转换缓存仍为96 MiB、8项，计入转换纹理实际 Metal 分配大小与逻辑大小的较大值；源纹理由原图片缓存管理。

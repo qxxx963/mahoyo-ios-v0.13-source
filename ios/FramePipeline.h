@@ -12,5 +12,7 @@ struct Batch {
  void reset(){submitted=pending=completedMask=0;}
  bool busy() const{return pending!=0;}
 };
+// Uncached overlap is an additional, conservative eligibility path.
+inline constexpr bool uncachedAllowed(bool enabled,bool reviewed,bool previousReviewed,bool samePhase,bool sameRuntime,bool memorySafe){return enabled&&reviewed&&previousReviewed&&samePhase&&sameRuntime&&memorySafe;}
 inline bool eligible(bool enabled,bool quietReveal,bool cachedBackground,bool sameRevision,bool noResize,bool noFrontend,bool noInput){return enabled&&quietReveal&&cachedBackground&&sameRevision&&noResize&&noFrontend&&noInput;}
 }

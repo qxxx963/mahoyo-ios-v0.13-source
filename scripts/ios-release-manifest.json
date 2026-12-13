@@ -1,18 +1,20 @@
 {
-  "build": 456,
+  "build": 457,
   "sha256": {
-    "ios/Info.plist": "bd1da59347af8d3fd436d4a043169c8bc9dc6b2c60a52256858b1c5794feab4e",
-    "ios/CMakeLists.txt": "067fdeb9e4e6d2c2bb502d1f21518211e43ae0b0f0d36df6ee3df1ec7b9206b0",
-    "ios/SceneView.mm": "bc7d137f77f8a5900070d2a35d30bc0adcae1e1ddf87cf716ad79010e72ff8a8",
-    "ios/main.mm": "10dfaabde0deb337c4ad205cee5216b68b50b373b36ee38bcceddea123be58a1",
+    "ios/Info.plist": "e5a3efc1c263939a44a2d232f8c13564ef72f1a46e2a2deb47c84dbc4689a8bd",
+    "ios/CMakeLists.txt": "6bc1fd5c57b0fb507625651b950ea330b4e86fa59532d89ef92350400f2e5e00",
+    "ios/SceneView.mm": "f2e3e77a07225363ce80060bad33b628b9626076d12655a6d6f5cd44d44b4130",
+    "ios/main.mm": "5ef00a677785b25a409b2fe813f4f4e73de7b601d605f09f113875d48e6b43ef",
     "ios/SceneShaders.metal": "9f31a40c99288a1170efe5aa793b4ab60d6b02f48b1107dc4687e6e2d8c54953",
     "ios/CompileMetal.cmake": "2c46d9ae34b79092e0209ba2fa4b4e1bcc6aaa1cb98becfeaf075c6a497d544b",
     "ios/RenderMath.h": "f32c50c53493e32dcd1b5294973dd03ced4335e6aa3cad596568e81ae129bb00",
     "ios/AdvancedRenderMath.h": "3db7d1cf0cd3adcde5c1e94abad46debe3d564382bfe2b5c8d44d4013f7bce18",
     "ios/WindowRenderMath.h": "48ab7db71675180f7c46dfc5384a73cb9d3ca4a9d38e5f6bf18573c349722508",
     "scripts/verify-ios-build-version.sh": "8e36ff5e77bbbbbe1360df86d0b626f6009ee5ee74290fc6b88eb94d2d0a8991",
-    "scripts/build-ios-local.sh": "04b48a85d6875c1ba36a0bd76a1a2a312100b067f0b96387d5e6755837cab929",
-    ".github/workflows/ios.yml": "aea286f7813e8ac4429653aa14457bd58d2c4bac0a520ced55739df00898505e",
-    "ios/MaterialCachePolicy.h": "7e56e2e22395a7aa6b7e4903fb44ac3bcc23cf2d5094e99fc154e28f33468375"
+    "scripts/build-ios-local.sh": "f009bcf4cfcd51227e49a04423d28c8cf353a0c9b3f9f7cf20d44ef9d3aa9f13",
+    ".github/workflows/ios.yml": "6b31c322b5d37ec76fe2caa4bb9dce852726edb8ce810cdc9aeeb88171779fa4",
+    "ios/MaterialCachePolicy.h": "7e56e2e22395a7aa6b7e4903fb44ac3bcc23cf2d5094e99fc154e28f33468375",
+    "ios/FramePipeline.h": "80dc783b06bbee3fb4de3e408cedd2a7dc317e529764fc487121d15aefbaafe1",
+    "ios/RenderReusePolicy.h": "b109c97698fd2941ccf3f52c1a1f74a1193907ea8c071e4056f405d2ccdf8ec9"
   }
 }

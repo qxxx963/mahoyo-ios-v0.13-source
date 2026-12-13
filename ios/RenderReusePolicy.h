@@ -9,6 +9,7 @@ template<class Equal> inline std::size_t commonPrefix(std::size_t a,std::size_t 
 }
 inline bool partialPrefix(std::size_t n,std::size_t hit,std::size_t total){return n>hit&&n<total;}
 
+inline constexpr bool exactStablePhase(bool idlePair,bool revealPair,bool animationPair){return idlePair||revealPair||animationPair;}
 // Particle family objects are present even when the effect is idle. Unknown
 // or malformed families must not bypass the renderer's resource handling.
 inline bool familyBlocks(bool valid,bool active,bool pending,bool resources,bool sprites){
