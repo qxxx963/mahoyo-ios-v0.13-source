@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          python3 scripts/check-ios-release.py 457 2>&1 | tee source-check.log
+          python3 scripts/check-ios-release.py 456 2>&1 | tee source-check.log
       - name: Record source and tools
         run: |
           set -o pipefail
@@ -81,7 +81,7 @@ jobs:
           test -s "$app/capstone-LICENSE.txt"
           test -s "$app/capstone-LLVM-LICENSE.txt"
           # Verify compiled source identity and normalize unsigned bundle metadata.
-          bash scripts/verify-ios-build-version.sh "$app" 457
+          bash scripts/verify-ios-build-version.sh "$app" 456
           # Verify the display name and compiled primary icon before packaging.
           if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜' ]]; then
             echo 'Unexpected app display name' >&2
