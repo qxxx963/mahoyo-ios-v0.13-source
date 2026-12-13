@@ -33,6 +33,15 @@ float patchAlpha(float2 pixel,constant Params &p,texture2d<float> atlas,float in
  float a=initial;for(int i=0;i<p.patchCount&&i<8;++i){float4 r=p.patchDst[i],s=p.patchSrc[i];if(containsPixel(pixel,float4(min(r.xy,r.zw),max(r.xy,r.zw)))){float2 uv=(s.xy+(pixel-r.xy)/(r.zw-r.xy)*(s.zw-s.xy))/float(p.atlasSide);a=atlas.sample(repeatLinear,uv).a;}}return a;
 }
 float windowMask(float2 pixel,constant Params &p,texture2d<float> atlas){float a=containsPixel(pixel,p.center)?1.f:0.f;return p.windowColor.a==0.f?patchAlpha(pixel,p,atlas,a):a;}
+// Scene attachment is opaque; RGB factors implement these equations and
+// alpha factors preserve the existing opaque destination alpha.
+float4 fixedSceneSource(float3 s,float sa,constant Params &p){
+ float a=sa*p.opacity;
+ if(p.blend==7)return float4(1.f-(1.f-s)*(p.opacity*(p.flag==1?sa:1.f)),a);
+ if(p.blend==9)return float4(s*(p.opacity*(p.flag==1?sa:1.f)),a);
+ if(p.blend==10)return float4((1.f-s)*p.opacity,a);
+ return float4(s*p.opacity,a);
+}
 fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buffer(0)]],texture2d<float> image [[texture(0)]],texture2d<float> dest [[texture(1)]],texture2d<float> palette [[texture(2)]],texture2d<float> atlas [[texture(3)]]){
  constexpr sampler linearSampler(coord::normalized,address::clamp_to_edge,filter::linear);
  constexpr sampler nearestSampler(coord::normalized,address::clamp_to_edge,filter::nearest);
@@ -75,10 +84,12 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
   float4 c=image.sample(linearSampler,clamp(in.uv,(float2(lo)+.5f)/size,(float2(hi)+.5f)/size));
   float a=c.a*p.tint.a*p.opacity;return float4(clamp(c.rgb*p.tint.rgb,0.f,1.f)*a,a);
  }
+ if(p.kind==17&&p.reserved==1){float4 c=image.sample(linearSampler,clamp(in.uv,(float2(lo)+.5f)/size,(float2(hi)+.5f)/size));return fixedSceneSource(clamp(c.rgb*p.tint.rgb,0.f,1.f),c.a*p.tint.a,p);}
  float2 xy=in.uv*size-.5f;int2 base=int2(floor(xy));float2 f=fract(xy);
  float4 top=mix(sourceTexel(base,lo,hi,p,image,palette),sourceTexel(base+int2(1,0),lo,hi,p,image,palette),f.x);
  float4 bottom=mix(sourceTexel(base+int2(0,1),lo,hi,p,image,palette),sourceTexel(base+int2(1,1),lo,hi,p,image,palette),f.x);
  float4 c=mix(top,bottom,f.y);float3 s=clamp(c.rgb*p.tint.rgb,0.f,1.f);float sa=c.a*p.tint.a;
+ if(p.kind==17)return fixedSceneSource(s,sa,p);
  if(p.kind==8)return float4(s,sa*p.opacity);
  if(p.kind==11)return float4(1.f,1.f,1.f,c.a);
  if(p.kind==9){float4 d=dest.read(uint2(in.position.xy));float2 logical=logicalPixel(in.position.xy,dest.get_width(),dest.get_height());float mask=windowMask(logical,p,atlas);return float4(woh_ios::windowChild(d.r,s.r,d.a,mask,sa,p.opacity,p.blend,p.flag),woh_ios::windowChild(d.g,s.g,d.a,mask,sa,p.opacity,p.blend,p.flag),woh_ios::windowChild(d.b,s.b,d.a,mask,sa,p.opacity,p.blend,p.flag),d.a);}

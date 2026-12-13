@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 447** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 448** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,14 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 447（合并渲染优化）
+## 最新版本：v0.33 Build 448（特殊混合与静态帧优化）
+
+- 针对 Build 447 真机日志（缓存命中 GPU 13.41ms，其他帧 43.50ms）：在不透明场景目标上，混合模式 1/2/7/9/10 使用 Metal 固定功能混合，避免结束场景 pass 并复制目标纹理。仅普通根图层启用；窗口、遮罩、波动、噪声以及其他混合模式继续使用旧路径。可用 `woh.disableFixedSceneBlend` 回退。GPU 硬件过滤及混合的舍入可能有细微差异，需真机对照。
+- 背景缓存键排除实际不会绘制的简单透明图层，保留窗口组完整状态；增加缓存键变化字段统计。不改缓存大小或资源预算。
+- 完成的静止阅读画面在背景、文字和光标签名一致时复用离屏结果，仍执行最终显示与运行时确认；`woh.disableQuietSceneReuse` 可关闭。
+- 新诊断 `Fixed scene blends`、`Quiet scene reuse`、`Background key changes` 用于确认实际命中与剩余特殊混合模式。保留音频引擎预启动和现有云构建。未进行 Xcode/Metal 实际编译或真机性能验证。
+
+### 保留 Build 447 合并渲染优化
 
 - 静态图层纹理缓存扩大至最多 4 张 / 32 MiB（逻辑 RGBA 成本），包含尺寸、语言、运行时及完整视觉图层字段，忽略仅用于预读的 `preload` 标记；重复背景或 transitionReady 时才写入，内存警告、资源重载和 GPU 错误清空。保留波动、噪声、遮罩等不安全场景的原路径。
 - 缓存命中时在同一场景 pass 精确读取背景纹理，随后按原顺序绘制文字、粒子及旧画面过渡；可回退独立 blit 和旧过渡 pass。透明文字组只限制最终合成的 scissor，保留完整 1080p 中间纹理、UV 和采样。小图层特殊混合只复制带保护边界的目标区域，复杂全屏效果仍全幅复制。
