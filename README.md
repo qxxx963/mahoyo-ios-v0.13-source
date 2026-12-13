@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 457** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 458** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,14 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 457（安全帧调度与精确画面复用）
+## 最新版本：v0.33 Build 458（局部文字合成与背景重复准入）
+
+- Build 457 真机日志：动态37.8 FPS，文字渐显36.8 FPS，2169次提交无错误；普通动画 GPU 14.39ms，文字渐显整帧23.96ms，完整背景619/1888命中。保留双帧调度和灰度转换。
+- 1080p、非转场的半透明重叠字形组使用整数像素包围矩形（带透明过滤保护边缘），在局部纹理中保持原设计像素坐标和 UV，再以原位置合成。缓存键保留原始几何与裁剪区域；分配失败、低分辨率、转场和大区域保留原全屏路径。原混合 Shader 不变，GPU 像素舍入仍需真机对照。`woh.disableCroppedTextGroups` 可关闭，GPU 错误后关闭该路径。16 MiB NSCache 成本目标不变，项数2→8（软限制）。
+- 背景缓存增加8项轻量精确快照候选，允许非连续重复的完整背景进入原有32 MiB缓存，不为每个变化帧分配新纹理。`woh.disableRecurrentBackgroundAdmission` 可关闭。保留原缓存排除条件和内存保护。
+- 新增 `Scene composition 458`、`cropped text group frame GPU` 统计；节省像素为中间纹理逻辑分配面积差，不等同实际显存或GPU耗时。尚未重构全部文字与背景独立合成、图片异步冷加载、特殊混合13或三帧并行。
+
+### 保留 Build 457（安全帧调度与精确画面复用）
 
 - Build 456 长测：2493帧、GPU平均17.58ms、动态34.2 FPS、文字渐显33.2 FPS；完整背景命中785/2164，硬件特殊混合1345/1353。累计数据包含不同剧情，不能直接推导稳定60 FPS。
 - 在原双帧批次和同一 Metal 命令队列上，允许未命中背景缓存的普通根层揭示/动画帧重叠；要求同一运行时、语言和动态阶段、无输入握手、无窗口/子层、无粒子/波动/噪声/遮罩、无分辨率调整、无前端与历史捕获，且内存余量至少512 MiB。保留两个提交上限、独立当前目标、在途 glyph 写入保护及 GPU 错误回退。已有缓存转场路径不变。

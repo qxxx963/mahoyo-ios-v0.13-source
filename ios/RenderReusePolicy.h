@@ -37,4 +37,15 @@ template<class Vertices> inline PixelBounds guardedBounds(const Vertices& vertic
  auto y0=clamp(std::floor((1-maxY)*h/2)-gy,h),y1=clamp(std::ceil((1-minY)*h/2)+gy,h);
  if(x1<=x0||y1<=y0)return {};return {x0,y0,x1-x0,y1-y0,true};
 }
+// Crop only at the original design resolution. Integer edges and a guard
+// preserve the source raster phase and transparent linear-filter border.
+inline bool useCroppedGroup(PixelBounds b,std::size_t w,std::size_t h){
+ return b.valid&&w&&h&&b.w&&b.h&&b.x<=w&&b.y<=h&&b.w<=w-b.x&&b.h<=h-b.y&&double(b.w)*b.h<=double(w)*h*.75;
+}
+template<class V> inline void translateGroupVertex(V& v,PixelBounds b,std::size_t w,std::size_t h){
+ const double px=(double(v.x)+1.)*w*.5,py=(1.-double(v.y))*h*.5;
+ v.x=float(2.*(px-double(b.x))/double(b.w)-1.);
+ v.y=float(1.-2.*(py-double(b.y))/double(b.h));
+}
+
 }
