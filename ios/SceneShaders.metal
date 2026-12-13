@@ -185,6 +185,41 @@ inline float4 tileConstantSource(float2 uv,constant Params &p,texture2d<float> i
 WOH_TILE_ENTRY(woh_tile_19_constant,19,tileConstantSource)
 WOH_TILE_ENTRY(woh_tile_21_constant,21,tileConstantSource)
 WOH_TILE_ENTRY(woh_tile_22_constant,22,tileConstantSource)
+// Color mode 2: quantize gray per original texel, then interpolate gray
+// and alpha independently. Never move nativeGray/nativeByte after filtering.
+inline float2 grayTexel(float4 c,constant Params &p){
+ if(p.premultiplied)c.rgb=c.a>.000001f?clamp(c.rgb/c.a,0.f,1.f):float3(0.f);
+ int3 b=int3(round(c.rgb*255.f));
+ int gray=woh_ios::nativeByte(woh_ios::nativeGray(b.r,b.g,b.b),p.brightness,p.contrast);
+ return float2(float(gray)/255.f,c.a);
+}
+inline float4 tileGrayManualSource(float2 uv,constant Params &p,texture2d<float> image,texture2d<float> palette){
+ float2 size=float2(image.get_width(),image.get_height());
+ int2 lo=clamp(int2(floor(p.bounds.xy*size)),int2(0),int2(size)-1);
+ int2 hi=clamp(int2(floor(p.bounds.zw*size)),lo,int2(size)-1);
+ float2 xy=uv*size-.5f;int2 base=int2(floor(xy));float2 f=fract(xy);
+ float2 a=grayTexel(image.read(uint2(clamp(base,lo,hi))),p);
+ float2 b=grayTexel(image.read(uint2(clamp(base+int2(1,0),lo,hi))),p);
+ float2 c=grayTexel(image.read(uint2(clamp(base+int2(0,1),lo,hi))),p);
+ float2 d=grayTexel(image.read(uint2(clamp(base+int2(1,1),lo,hi))),p);
+ float2 g=mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
+ return float4(float3(g.r),g.g);
+}
+inline float4 tileGrayLinearSource(float2 uv,constant Params &p,texture2d<float> image,texture2d<float> palette){
+ float2 g=tileLinearSource(uv,p,image,palette).rg;
+ return float4(float3(g.r),g.g);
+}
+WOH_TILE_ENTRY(woh_tile_19_gray_manual,19,tileGrayManualSource)
+WOH_TILE_ENTRY(woh_tile_22_gray_manual,22,tileGrayManualSource)
+WOH_TILE_ENTRY(woh_tile_19_gray_linear,19,tileGrayLinearSource)
+WOH_TILE_ENTRY(woh_tile_22_gray_linear,22,tileGrayLinearSource)
+// RG8 stores straight gray and independent original alpha; transparent RGB
+// still participates in filtering exactly as in the legacy straight RGBA path.
+kernel void woh_prepare_tile_gray(constant Params &p [[buffer(0)]],texture2d<float,access::read> image [[texture(0)]],
+ texture2d<float,access::write> output [[texture(3)]],uint2 gid [[thread_position_in_grid]]){
+ if(gid.x>=output.get_width()||gid.y>=output.get_height())return;
+ float2 g=grayTexel(image.read(gid),p);output.write(float4(g,0.f,1.f),gid);
+}
 // On an opaque attachment, multiply source-over equals D*(1-a+a*S).
 // Encode the factor as source RGB; the PSO uses Zero / SourceColor.
 fragment float4 woh_multiply21_linear(VertexOut in [[stage_in]],constant Params &p [[buffer(0)]],

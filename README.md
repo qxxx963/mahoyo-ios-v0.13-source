@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 452** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 453** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,16 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 452（材质转换与硬件混合）
+## 最新版本：v0.33 Build 453（灰度材质与缓存准入优化）
+
+- 最近一次诊断的 bundle 标识仍是451，但包含452的材质统计：805次特殊混合中313次模式21硬件采样，剩余492次模式19/22均为 color mode 2；材质缓存写入/命中均为0。不能仅凭日志确认零命中的具体原因。
+- Color Mode 2 使用原整数灰度和亮度/对比度公式，保留逐 texel 去预乘、量化、插值的顺序。模式19/22新增灰度专用手动采样和 RG8（灰度/独立 alpha）预转换硬件采样管线，不改混合公式。若无新管线或缓存未命中，仍可使用原路径。
+- 材质缓存上限96 MiB（最多8项，计入源纹理、转换纹理和调色板），候选64 MiB/12项，低于512 MiB可用内存时清理；每个命令缓冲最多转换一次。RG8输出每像素2字节，RGBA8源仍计4字节。灰度键忽略无效的 RGB 参数，保留原纹理身份、亮度、对比度及预乘标记。预算为逻辑估算，在途命令可能短暂超限。首次转换仍有 compute/pass 切换成本。
+- 新诊断 `Renderer source: 453`、`Gray material` 记录实际管线、绘制、转换次数和准入拒绝原因；`gray linear/manual/conversion frame GPU` 是含相应操作的整帧统计，可能重叠，不是独立 GPU pass 计时。
+- Info.plist、Xcode工程版本及本地/云构建打包版本检查同步为453。`legacy_materials` 保留原有Build451材质兼容路径；`woh.disableGrayTileMaterial` 可单独关闭灰度专用路径（其他材质优化及新预算仍保留）。
+- 不降低分辨率，不修改剧情、存档、图录或音乐。未完成独立文字合成、完全异步冷加载或逐pass计时。主机数学验证不能替代实际Metal编译、像素对照和真机帧率测试。
+
+### 保留 Build 452（材质转换与硬件混合）
 
 - Build 451 真机诊断：569 次特殊混合均走手动采样，模式21占359次；完整背景缓存命中帧 GPU 5.27ms，含手动片上混合帧 GPU 36.49ms（整帧而非单个 shader 耗时）。
 - 颜色模式1的 RGB 是恒定值，新专用着色器保留整数设色、亮度、对比度公式，只对 Alpha 使用硬件插值。
