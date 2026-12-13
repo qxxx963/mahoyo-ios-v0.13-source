@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 453** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 454** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,13 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 453（灰度材质与缓存准入优化）
+## 最新版本：v0.33 Build 454（IPA 版本校验修复）
+
+- Build 453 云构建日志已确认 Xcode `BUILD SUCCEEDED`，Metal `primary` 着色器成功；IPA 打包因 Bundle 版本校验失败而中止。旧日志未显示实际 Bundle 版本，无法确定版本差异的确切来源。
+- 显式设置 CMake Bundle 版本与 Xcode 版本属性；本地和云构建均选择 Release-iphoneos 的明确产物路径。打包前打印源 plist 和实际产物版本，检查二进制中的 `Renderer source: 454 / Gray material:` 编译标记；仅在源码版本和二进制标记均匹配时才允许修正未签名 Bundle 的版本元数据，并重新严格校验。若标记不匹配则拒绝打包。
+- 保留 Build 453 的全部渲染、灰度材质、缓存与兼容路径。除了诊断版本字符串，运行逻辑及 Metal shader 无改动。Build 454 尚需实际 Xcode 打包验证。
+
+### 保留 Build 453（灰度材质与缓存准入优化）
 
 - 最近一次诊断的 bundle 标识仍是451，但包含452的材质统计：805次特殊混合中313次模式21硬件采样，剩余492次模式19/22均为 color mode 2；材质缓存写入/命中均为0。不能仅凭日志确认零命中的具体原因。
 - Color Mode 2 使用原整数灰度和亮度/对比度公式，保留逐 texel 去预乘、量化、插值的顺序。模式19/22新增灰度专用手动采样和 RG8（灰度/独立 alpha）预转换硬件采样管线，不改混合公式。若无新管线或缓存未命中，仍可使用原路径。

@@ -24,18 +24,16 @@ cmake -S ios -B "$build" -G Xcode \
   -DWOH_EXPERIMENTAL_JIT=OFF -DWOH_SCENE_HISTORY_DIAGNOSTICS="${WOH_SCENE_HISTORY_DIAGNOSTICS:-OFF}" \
   -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
 cmake --build "$build" --config Release --target MahoyoIOS
-app=$(find "$build" -type d -name MahoyoIOS.app -print -quit)
+app="$build/Release-iphoneos/MahoyoIOS.app"
+test -d "$app"
 test -n "$app"
 test -f "$app/MahoyoIOS"
 test -s "$app/SceneShaders.metallib"
 test -s "$app/steam11-source-profile.json"
 test -s "$app/capstone-LICENSE.txt"
 test -s "$app/capstone-LLVM-LICENSE.txt"
-# Reject stale or incorrectly stamped app bundles before creating the IPA.
-if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" != 453 ]]; then
-  echo 'Unexpected app build number (expected 453)' >&2
-  exit 1
-fi
+# Verify compiled source identity and normalize unsigned bundle metadata.
+bash scripts/verify-ios-build-version.sh "$app" 454
 # Verify the display name and compiled primary icon before packaging.
 if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜' ]]; then
   echo 'Unexpected app display name' >&2
