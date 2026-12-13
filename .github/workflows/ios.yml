@@ -35,6 +35,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Verify release source before build
+        shell: bash
+        run: |
+          set -o pipefail
+          python3 scripts/check-ios-release.py 455 2>&1 | tee source-check.log
       - name: Record source and tools
         run: |
           set -o pipefail
@@ -76,7 +81,7 @@ jobs:
           test -s "$app/capstone-LICENSE.txt"
           test -s "$app/capstone-LLVM-LICENSE.txt"
           # Verify compiled source identity and normalize unsigned bundle metadata.
-          bash scripts/verify-ios-build-version.sh "$app" 454
+          bash scripts/verify-ios-build-version.sh "$app" 455
           # Verify the display name and compiled primary icon before packaging.
           if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜' ]]; then
             echo 'Unexpected app display name' >&2
@@ -110,7 +115,7 @@ jobs:
             echo '### iOS build failed'
             echo 'First matching compiler/configure errors (full logs in ios-build-preview):'
             echo '```text'
-            for log in toolchain.log configure.log build.log package.log build/SceneShaders.air.*.log; do
+            for log in source-check.log toolchain.log configure.log build.log package.log build/SceneShaders.air.*.log; do
               if [[ -f "$log" ]]; then
                 echo "--- $log ---"
                 grep -Ei '(^|[[:space:]])(fatal error:|error:|CMake Error|BUILD FAILED|xcrun: error:|Version check failed:)' "$log" | head -n 20 || true
@@ -125,6 +130,7 @@ jobs:
           path: |
             MahoyoIOS-preview-unsigned.ipa
             upstream-commit.txt
+            source-check.log
             toolchain.log
             ios-build.xcresult/
             build.log

@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 454** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 455** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,11 +17,17 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 454（IPA 版本校验修复）
+## 最新版本：v0.33 Build 455（混合版本源码检查）
+
+- GitHub Actions 在 CMake 配置前核对版本及关键源码 SHA-256；旧文件混入时列出不匹配的路径。
+- 请将 ZIP 内 `mahoyo-ios/` 的内容（含隐藏的 `.github/`）作为仓库根目录完整替换，不要只上传工作流或脚本。若主动修改源码，应自行审查并更新发布清单。
+- 本版未更改 Build 454 的渲染算法；实际 Xcode / IPA 构建及真机性能待验证。
+
+### 保留的 Build 454 打包修复
 
 - Build 453 云构建日志已确认 Xcode `BUILD SUCCEEDED`，Metal `primary` 着色器成功；IPA 打包因 Bundle 版本校验失败而中止。旧日志未显示实际 Bundle 版本，无法确定版本差异的确切来源。
-- 显式设置 CMake Bundle 版本与 Xcode 版本属性；本地和云构建均选择 Release-iphoneos 的明确产物路径。打包前打印源 plist 和实际产物版本，检查二进制中的 `Renderer source: 454 / Gray material:` 编译标记；仅在源码版本和二进制标记均匹配时才允许修正未签名 Bundle 的版本元数据，并重新严格校验。若标记不匹配则拒绝打包。
-- 保留 Build 453 的全部渲染、灰度材质、缓存与兼容路径。除了诊断版本字符串，运行逻辑及 Metal shader 无改动。Build 454 尚需实际 Xcode 打包验证。
+- 显式设置 CMake Bundle 版本与 Xcode 版本属性；本地和云构建均选择 Release-iphoneos 的明确产物路径。打包前打印源 plist 和实际产物版本，检查二进制中的 `Renderer source: 455 / Gray material:` 编译标记；仅在源码版本和二进制标记均匹配时才允许修正未签名 Bundle 的版本元数据，并重新严格校验。若标记不匹配则拒绝打包。
+- 保留 Build 453 的全部渲染、灰度材质、缓存与兼容路径。除了诊断版本字符串，运行逻辑及 Metal shader 无改动。Build 455 尚需实际 Xcode 打包验证。
 
 ### 保留 Build 453（灰度材质与缓存准入优化）
 
