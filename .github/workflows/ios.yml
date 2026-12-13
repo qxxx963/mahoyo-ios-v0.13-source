@@ -14,6 +14,10 @@ on:
         description: Disable framebuffer fetch (original 19/21/22 blend path for comparison)
         type: boolean
         default: false
+      legacy_cache:
+        description: Disable layered background and window prepass cache (Build 449 comparison)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -41,6 +45,7 @@ jobs:
             -DWOH_EXPERIMENTAL_JIT=${{ inputs.experimental_jit }} \
             -DWOH_DISABLE_PARTICLE_SHADER=${{ inputs.legacy_particles }} \
             -DWOH_DISABLE_TILE_BLEND=${{ inputs.legacy_blends }} \
+            -DWOH_DISABLE_LAYERED_CACHE=${{ inputs.legacy_cache }} \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO 2>&1 | tee configure.log
       - name: Build
         shell: bash

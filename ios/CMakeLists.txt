@@ -49,6 +49,10 @@ set_source_files_properties("${WOH_APP_ASSETS}" PROPERTIES MACOSX_PACKAGE_LOCATI
 add_executable(MahoyoIOS MACOSX_BUNDLE main.mm PCChoiceView.mm GameOverlay.mm SettingsPanel.mm ExtraPanel.mm RuntimeSession.mm Importer.mm RawInstaller.mm RawAssets.cpp SteamPe.cpp SteamAccessors.cpp SteamMetadata.cpp SteamMessages.cpp SceneView.mm NativeTextRenderer.mm MediaSession.mm PackedAssets.cpp HwRange.cpp VorbisStream.cpp VorbisPlayer.mm ${codec_licenses} "${WOH_METALLIB}" "${WOH_SOURCE_PROFILE}" "${WOH_APP_ASSETS}")
 add_dependencies(MahoyoIOS woh_metal_shaders)
 target_compile_features(MahoyoIOS PRIVATE cxx_std_17)
+option(WOH_DISABLE_LAYERED_CACHE "Disable Build 450 layered scene and window caches" OFF)
+if(WOH_DISABLE_LAYERED_CACHE)
+  target_compile_definitions(MahoyoIOS PRIVATE WOH_DISABLE_LAYERED_CACHE=1)
+endif()
 target_include_directories(MahoyoIOS PRIVATE "${WOH_UPSTREAM}/runtime")
 target_link_libraries(MahoyoIOS PRIVATE woh_runtime woh_vorbis_decoder capstone::capstone "-framework UIKit" "-framework Foundation" "-framework UniformTypeIdentifiers" "-framework CoreGraphics" "-framework ImageIO" "-framework CoreText" "-framework QuartzCore" "-framework AVFoundation" "-framework CoreMedia" "-framework Metal" "-framework MetalKit")
 set_target_properties(MahoyoIOS PROPERTIES

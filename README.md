@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 449** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 450** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,16 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 449（19/21/22 片上混合优化）
+## 最新版本：v0.33 Build 450（分层背景与窗口预合成缓存）
+
+- Build 449 早期日志：动态 22.8 FPS，GPU 37.37ms，整背景命中 80/701；命中帧 GPU 7.77ms。片上混合执行 848 次，旧 19/21/22 为零，仍需减少重复合成。
+- 在整背景缓存未命中时，按原始根图层顺序及完整窗口子组寻找相同前缀，连续两个候选一致后才允许写入；从不可变 RGBA8 纹理精确恢复底层，再按原顺序绘制剩余图层。组内任何字段变化都会使对应前缀失效，仅忽略预读标记。交错粒子、全局波动、未审核材质等仍由原有路径处理。
+- 独立缓存静态窗口预合成纹理：只忽略最终合成时才使用的根层透明度及预读标记，保留子层透明度、位置、遮罩、材质等字段，动态波动/噪声/规则材质不缓存。最终混合公式不改。
+- 两个新缓存分别最多 2 张 / 16 MiB，整背景原有 32 MiB 预算不变；低内存不新建，内存警告、资源重载及 GPU 错误清空。缓存键包含运行时、语言、渲染尺寸；底层缓存还包含采样和混合开关。
+- `Layered background`、`prefix cache frame GPU`、`window cache frame GPU` 分别统计实际命中、写入、跳过根层、淘汰及命中整帧 GPU 时间。计时组可重叠，不是独立 pass 耗时。
+- 云构建 `legacy_cache` 默认 false；本地 `WOH_DISABLE_LAYERED_CACHE=ON` 或运行时 `woh.disableLayeredBackground` 可关闭新增缓存。原版 1080p、动画、粒子、混合公式和游戏逻辑不变；暂不扩大在途帧或更改特殊混合着色器。须真机验证像素一致性、命中率与性能。
+
+### 保留 Build 449（19/21/22 片上混合优化）
 
 - 针对 Build 447 诊断中 19/21/22 共 875 次旧路径绘制，新增 Metal framebuffer fetch：在场景 Render Pass 内直接读取目标像素，保留原始手动双线性采样、色彩、透明度和混合公式，避免对应的目标纹理复制和 pass 重启。
 - 仅 Apple4 及以上 GPU、可创建相应管线且为普通根图层时启用；窗口、遮罩、波动、噪声等复杂材质保持旧路径。GPU 错误时禁用新管线并清空背景缓存。保留 Build 448 的固定功能混合。

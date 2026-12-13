@@ -87,6 +87,13 @@ static BOOL ParticleBlocksReuse(id raw){
 }
 // Only cache the layer pass when every particle is drawn AFTER all root
 // layers. Never move an interleaved sprite across a blend/window operation.
+static BOOL LayeredBackgroundEnabled(){
+#ifdef WOH_DISABLE_LAYERED_CACHE
+ return NO;
+#else
+ return ![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableLayeredBackground"];
+#endif
+}
 static BOOL ParticleSuffixSafe(NSDictionary *state){
  id raw=state[@"particles"];if(!ParticleBlocksReuse(raw))return YES;
  NSDictionary *families=D(raw);if(!families||families.count!=2)return NO;
@@ -164,6 +171,8 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 - (void)clearWarmCache;
 - (void)removeWarmImage:(NSString *)name;
 - (void)clearStaticBackgrounds;
+- (void)storeWindow:(id<MTLTexture>)texture key:(NSArray *)key;
+- (BOOL)copyBackgroundTexture:(id<MTLTexture>)source to:(id<MTLTexture>)destination command:(id<MTLCommandBuffer>)cmd;
 - (void)updateAnimationRenderSize;
 - (void)applyRequestedRenderSize;
 @end
@@ -208,6 +217,15 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
  // Immutable private textures; ordered command queue protects reads before completion.
  NSMutableDictionary<NSArray *,id<MTLTexture>> *_backgroundTextures;
  NSMutableArray<NSArray *> *_backgroundOrder; NSArray *_backgroundLastCandidate;
+ NSMutableDictionary<NSArray *,id<MTLTexture>> *_prefixTextures;
+ NSMutableArray<NSArray *> *_prefixOrder;
+ NSArray *_prefixPreviousContext,*_prefixPreviousUnits;
+ NSUInteger _prefixHits,_prefixStores,_prefixRootsSkipped,_prefixEvictions;
+ woh_ios::render_timing::Timing _prefixFrameGPU,_windowFrameGPU;
+ NSMutableDictionary<NSArray *,id<MTLTexture>> *_windowTextures;
+ NSMutableArray<NSArray *> *_windowOrder;
+ NSMutableSet<NSArray *> *_windowCandidates;
+ NSUInteger _windowHits,_windowStores,_windowEvictions;
  NSUInteger _blendRegionCopies; uint64_t _blendCopyPixelsSaved;
  NSUInteger _fixedBlendDraws,_quietSceneReuse,_tileBlendDraws,_tileBlendLegacyDraws;
  uint64_t _tileBlendCopyPixels;
@@ -431,7 +449,7 @@ static double SourceEnd(double value,WOHMetalImage *image,BOOL horizontal){NSUIn
 }
 - (BOOL)openRoot:(NSURL *)root error:(NSError **)error {
  _imageTotals={};_dynamicCadence={};_renderTiming={};_pipelineBlockReasons=[NSMutableDictionary dictionary];++_dynamicSegment;_dynamicKind=0;
- [self clearPCMenuForOwner:nil];_alternateSurfaces=nil;_failedRenderWidth=_failedRenderHeight=0;_sizeSwitches=_surfaceReuse=_surfaceAllocations=_sizeFailures=_animationOverlaps=_transitionBackgroundHits=_animationLowFrames=0;_particleEncode={};_transitionEncode={};_cachedBackgroundGPU={};_uncachedBackgroundGPU={};_idleSceneGPU={};_coldImageTiming={};_backgroundStores=_backgroundEvictions=_backgroundInlineHits=_mergedTransitions=_boundedTextGroups=_blendRegionCopies=0;_blendCopyPixelsSaved=0;_fixedBlendDraws=_quietSceneReuse=_tileBlendDraws=_tileBlendLegacyDraws=0;_tileBlendCopyPixels=0;_tileBlendModes=[NSMutableDictionary dictionary];_tileBlendFrameGPU={};_legacyTileBlendFrameGPU={};_legacyBlendModes=[NSMutableDictionary dictionary];_fixedBlendModes=[NSMutableDictionary dictionary];_backgroundChanges=[NSMutableDictionary dictionary];_transitionWarmWaits=_transitionWarmTimeouts=0;_transitionWarmKey=nil;_transitionWarmNames=nil;_transitionWarmDeadline=0;_transitionWarmTimerArmed=NO;_particleBackgroundHits=_particleSpritesDrawn=_particleDrawCalls=_particleBatchedSprites=_linearFastDraws=0;_reducedAnimationGPU={};_nativeAnimationGPU={};_revealGPU={};_resizeTiming={};[self purgeGlyphPool];_glyphPoolHits=_glyphPoolAllocations=_glyphPoolFallbacks=_glyphPoolAllocationBytes=0;[self resetPersistentGlyphAtlas];_persistentGlyphHits=_persistentGlyphUploads=_persistentGlyphBytes=_persistentGlyphPages=_persistentGlyphRotations=_persistentGlyphFallbacks=0;_persistentGlyphFault=NO;_textPixels=nil;[self clearStaticBackgrounds];_textBuilds=_textHits=_backgroundHits=_backgroundEligible=_backgroundMisses=0;_gpuTextBuilds=_gpuTextHits=_gpuTextFrames=_gpuTextFallbacks=0;_transitionTextOldAttempts=_transitionTextNewAttempts=_transitionTextOldGPU=_transitionTextNewGPU=0;_transitionTextFault=NO;_glyphDrawCalls=_glyphLegacyDrawCalls=_glyphBufferedBatches=_glyphBufferBytes=_glyphBufferFailures=0;_gpuTextGroupBuilds=_gpuTextGroupHits=_gpuTextGroupedFrames=0;_gpuTextBuildMs=_gpuTextEncodeMs=_gpuTextPeakMs=0;_gpuTextLast=nil;[_gpuTextReasons removeAllObjects];[_backgroundReasons removeAllObjects];_textDrawMs=_textUploadMs=_textPeakMs=_framePeakMs=0;[_localizedNames removeAllObjects];[_titleArtCache removeAllObjects];++_generation;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];[self clearWarmCache];_warmCandidateCount=_warmAttemptCount=_warmTotalLoads=_warmTotalBytes=_warmFailures=_warmOversizeSkips=_warmListChanges=_warmDiscarded=0;_warmLateKept=_warmDuplicate=_warmVisibleWhileBusy=_warmBudgetRejected=0;_warmEvictions=_warmEvictedBytes=_warmAdmissionRejected=_warmCapacityDeferred=_warmPressureClears=_warmLargePromotions=0;_state=nil;_titleHoverActive=NO;_captureKey=nil;[_noiseFrames removeAllObjects];_oldNoiseFrames=nil;_noiseTransitionKey=nil;_root=root;_packed.reset();_warmImageSizes.clear();[_textRenderer setBitmapAssets:_packed translatedOrUnknown:YES];_recipes=@{};[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;_lastImageLoad=nil;_peakImageLoad=nil;_peakImageLoadMs=0;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;[_gpuTextRejectedKeys removeAllObjects];[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_cursorClock.reset();_modeClock.reset();_modeArtTried=NO;_modeAtlas=nil;_modeRing=nil;
+ [self clearPCMenuForOwner:nil];_alternateSurfaces=nil;_failedRenderWidth=_failedRenderHeight=0;_sizeSwitches=_surfaceReuse=_surfaceAllocations=_sizeFailures=_animationOverlaps=_transitionBackgroundHits=_animationLowFrames=0;_particleEncode={};_transitionEncode={};_cachedBackgroundGPU={};_uncachedBackgroundGPU={};_idleSceneGPU={};_coldImageTiming={};_backgroundStores=_backgroundEvictions=_backgroundInlineHits=_mergedTransitions=_boundedTextGroups=_blendRegionCopies=0;_blendCopyPixelsSaved=0;_fixedBlendDraws=_quietSceneReuse=_tileBlendDraws=_tileBlendLegacyDraws=0;_prefixHits=_prefixStores=_prefixRootsSkipped=_prefixEvictions=0;_prefixFrameGPU={};_windowFrameGPU={};_windowHits=_windowStores=_windowEvictions=0;_tileBlendCopyPixels=0;_tileBlendModes=[NSMutableDictionary dictionary];_tileBlendFrameGPU={};_legacyTileBlendFrameGPU={};_legacyBlendModes=[NSMutableDictionary dictionary];_fixedBlendModes=[NSMutableDictionary dictionary];_backgroundChanges=[NSMutableDictionary dictionary];_transitionWarmWaits=_transitionWarmTimeouts=0;_transitionWarmKey=nil;_transitionWarmNames=nil;_transitionWarmDeadline=0;_transitionWarmTimerArmed=NO;_particleBackgroundHits=_particleSpritesDrawn=_particleDrawCalls=_particleBatchedSprites=_linearFastDraws=0;_reducedAnimationGPU={};_nativeAnimationGPU={};_revealGPU={};_resizeTiming={};[self purgeGlyphPool];_glyphPoolHits=_glyphPoolAllocations=_glyphPoolFallbacks=_glyphPoolAllocationBytes=0;[self resetPersistentGlyphAtlas];_persistentGlyphHits=_persistentGlyphUploads=_persistentGlyphBytes=_persistentGlyphPages=_persistentGlyphRotations=_persistentGlyphFallbacks=0;_persistentGlyphFault=NO;_textPixels=nil;[self clearStaticBackgrounds];_textBuilds=_textHits=_backgroundHits=_backgroundEligible=_backgroundMisses=0;_gpuTextBuilds=_gpuTextHits=_gpuTextFrames=_gpuTextFallbacks=0;_transitionTextOldAttempts=_transitionTextNewAttempts=_transitionTextOldGPU=_transitionTextNewGPU=0;_transitionTextFault=NO;_glyphDrawCalls=_glyphLegacyDrawCalls=_glyphBufferedBatches=_glyphBufferBytes=_glyphBufferFailures=0;_gpuTextGroupBuilds=_gpuTextGroupHits=_gpuTextGroupedFrames=0;_gpuTextBuildMs=_gpuTextEncodeMs=_gpuTextPeakMs=0;_gpuTextLast=nil;[_gpuTextReasons removeAllObjects];[_backgroundReasons removeAllObjects];_textDrawMs=_textUploadMs=_textPeakMs=_framePeakMs=0;[_localizedNames removeAllObjects];[_titleArtCache removeAllObjects];++_generation;++_renderRevision;_renderedSnapshot=nil;_hasRenderedFrame=NO;++_warmEpoch;_warmNames=nil;_lookaheadNames=nil;[_warmAttempted removeAllObjects];[self clearWarmCache];_warmCandidateCount=_warmAttemptCount=_warmTotalLoads=_warmTotalBytes=_warmFailures=_warmOversizeSkips=_warmListChanges=_warmDiscarded=0;_warmLateKept=_warmDuplicate=_warmVisibleWhileBusy=_warmBudgetRejected=0;_warmEvictions=_warmEvictedBytes=_warmAdmissionRejected=_warmCapacityDeferred=_warmPressureClears=_warmLargePromotions=0;_state=nil;_titleHoverActive=NO;_captureKey=nil;[_noiseFrames removeAllObjects];_oldNoiseFrames=nil;_noiseTransitionKey=nil;_root=root;_packed.reset();_warmImageSizes.clear();[_textRenderer setBitmapAssets:_packed translatedOrUnknown:YES];_recipes=@{};[_cache removeAllObjects];[_sceneImages removeAllObjects];_frameImages=nil;_lastImageLoad=nil;_peakImageLoad=nil;_peakImageLoadMs=0;[_failedImages removeAllObjects];[_textCache removeAllObjects];[_gpuTextPages removeAllObjects];[_gpuTextGroups removeAllObjects];++_gpuTextGroupEpoch;[_gpuTextRejectedKeys removeAllObjects];[_textRenderer clear];_dialogueTop=nil;_dialogueBottom=nil;_dialogueTried=NO;_cursorAtlas=nil;_pageCursorAtlas=nil;_cursorTried=NO;_pageCursorTried=NO;_cursorClock.reset();_modeClock.reset();_modeArtTried=NO;_modeAtlas=nil;_modeRing=nil;
  if(![self setupMetal:error])return NO;
  @try {try {
   NSURL *archives=[root URLByAppendingPathComponent:@"archives" isDirectory:YES];if([NSFileManager.defaultManager fileExistsAtPath:archives.path])_packed=std::make_shared<woh_ios::PackedAssets>(archives.fileSystemRepresentation);
@@ -969,7 +987,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
 - (void)encodeWindowWave:(id<MTLBuffer>)buffer count:(NSUInteger)count params:(const MetalParams&)p image:(id<MTLTexture>)image palette:(id<MTLTexture>)palette encoder:(id<MTLRenderCommandEncoder>)enc {
  MetalParams raw=p;raw.kind=4;raw.opacity=1;raw.blend=0;raw.flag=0;raw.pad=0;[enc setVertexBuffer:buffer offset:0 atIndex:0];[enc setFragmentBytes:&raw length:sizeof(raw) atIndex:0];[enc setFragmentTexture:image atIndex:0];[enc setFragmentTexture:_destination atIndex:1];[enc setFragmentTexture:palette?:_white atIndex:2];[enc setFragmentTexture:_white atIndex:3];[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:count];
 }
-- (BOOL)prepareWindow:(NSDictionary *)layer scene:(NSDictionary *)scene image:(id<MTLTexture>)image sourceWidth:(NSUInteger)sourceWidth sourceHeight:(NSUInteger)sourceHeight palette:(id<MTLTexture>)palette quad:(const woh_ios::Quad&)quad params:(MetalParams&)p command:(id<MTLCommandBuffer>)cmd target:(id<MTLTexture>)target encoder:(id<MTLRenderCommandEncoder> __strong *)encoder issue:(NSString **)issue {
+- (BOOL)prepareWindow:(NSDictionary *)layer scene:(NSDictionary *)scene image:(id<MTLTexture>)image sourceWidth:(NSUInteger)sourceWidth sourceHeight:(NSUInteger)sourceHeight palette:(id<MTLTexture>)palette quad:(const woh_ios::Quad&)quad params:(MetalParams&)p command:(id<MTLCommandBuffer>)cmd target:(id<MTLTexture>)target encoder:(id<MTLRenderCommandEncoder> __strong *)encoder result:(id<MTLTexture> __strong *)result issue:(NSString **)issue {
  NSDictionary *w=D(layer[@"window"]);woh_ios::WindowSpec spec(WindowInt(w,@"x"),WindowInt(w,@"y"),WindowInt(w,@"width"),WindowInt(w,@"height"),WindowInt(w,@"softEdge"),WindowInt(w,@"colorMode"));
  BOOL ownWave=D(layer[@"wave"])!=nil;NSUInteger ownCount=0;id<MTLBuffer> ownBuffer=nil;
  if(D(layer[@"noise"])||D(layer[@"alphaRule"])||p.blend==18||N(layer,@"decimalMode",0))throw std::runtime_error("Unsupported own-window noise/alpha-rule/blend18");
@@ -982,6 +1000,16 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
   if(N(l,@"blend",0)==7&&(A(l[@"source"]).count||A(layer[@"source"]).count))throw std::runtime_error("Unsupported cropped child7");
   if(N(l,@"alpha",1)<=0)continue;auto child=[self groupChild:l scene:scene spec:spec];if(D(l[@"wave"])&&child.p.opacity>0){auto &c=child.p;if(!woh_ios::childWindowWave(WindowInt(D(l[@"wave"]),@"preset"),c.blend,c.flag,c.colorMode,c.rgb,c.brightness,c.contrast,spec,p.blend,p.flag,p.colorMode,p.rgb,ownWave))throw std::runtime_error("Unreviewed child window wave");child.waveBuffer=[self windowWaveBuffer:l image:child.image sourceWidth:child.sourceWidth sourceHeight:child.sourceHeight quad:child.q count:&child.waveCount];}if(child.p.opacity>0)children.push_back(std::move(child));
  }
+ NSArray *windowKey=nil;BOOL windowAdmit=NO;
+ // All existing validation and child source lookups ran above. Never cache
+ // wave/noise/mask-rule prepasses or fallback images. Only root alpha and
+ // advisory preload may be ignored; child alpha and geometry remain exact.
+ if(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableStaticBackground"]&&LayeredBackgroundEnabled()&&[S(scene,@"scene") isEqual:@"play"]&&!ownWave&&!_failedImages.count&&!*issue){
+  NSMutableArray *members=[NSMutableArray array];BOOL safe=YES;NSMutableDictionary *root=[layer mutableCopy];[root removeObjectForKey:@"alpha"];[root removeObjectForKey:@"preload"];[members addObject:[root copy]];
+  for(NSDictionary *l in A(scene[@"layers"]))if(N(l,@"parent",-1)==N(layer,@"id",-2)){if(D(l[@"wave"])||D(l[@"noise"])||D(l[@"alphaRule"]))safe=NO;NSMutableDictionary *child=[l mutableCopy];[child removeObjectForKey:@"preload"];[members addObject:[child copy]];}
+  if(safe){windowKey=@[S(scene,@"runtimeEpoch"),S(scene,@"language"),@(target.width),@(target.height),[members copy]];id<MTLTexture> hit=_windowTextures[windowKey];if(hit){[_windowOrder removeObject:windowKey];[_windowOrder addObject:windowKey];++_windowHits;*result=hit;int blend=p.blend,flag=p.flag;float opacity=p.opacity;p=MetalParams{};p.blend=family==120?28:blend;p.flag=flag;p.opacity=family==120?woh_ios::groupOpacity(opacity):opacity;p.finalFamily=family;p.bounds[0]=.5f/W;p.bounds[1]=.5f/H;p.bounds[2]=1-.5f/W;p.bounds[3]=1-.5f/H;return YES;}
+   if(!_windowCandidates)_windowCandidates=[NSMutableSet set];windowAdmit=[_windowCandidates containsObject:windowKey];if(_windowCandidates.count>=16)[_windowCandidates removeAllObjects];[_windowCandidates addObject:windowKey];}
+ }
  if(!_group)_group=[self frameTexture];if(!_group)throw std::runtime_error("Cannot allocate window canvas");
  MetalParams base=p;base.kind=8;base.opacity=1;base.blend=0;base.flag=0;
  [*encoder endEncoding];*encoder=nil;
@@ -991,6 +1019,8 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
   if(![self copyTexture:_group to:_destination command:cmd]){Note(issue,@"Cannot copy window child destination");return NO;}raw=[self rawEncoder:cmd target:_group clear:NO];if(!raw){Note(issue,@"Cannot create window child pass");return NO;}[self encodeQuad:child.q params:child.p image:child.image palette:child.palette atlas:normal encoder:raw];[raw endEncoding];}
  auto full=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);MetalParams mask;mask.kind=10;WindowParams(mask,spec);raw=[self effectEncoder:cmd];if(!raw){Note(issue,@"Cannot create window mask pass");return NO;}[self encodeQuad:full params:mask image:_group palette:_white atlas:normal encoder:raw];[raw endEncoding];
  if(spec.hasEdges()&&spec.color()){mask.kind=13;raw=[self rawEncoder:cmd target:_group clear:YES];if(!raw){Note(issue,@"Cannot create window color edge pass");return NO;}[self encodeQuad:full params:mask image:_effect palette:_white atlas:normal encoder:raw];[raw endEncoding];WindowParams(mask,spec,true);raw=[self effectEncoder:cmd];if(!raw){Note(issue,@"Cannot create inverse window edge pass");return NO;}[self encodeQuad:full params:mask image:_group palette:_white atlas:inverse encoder:raw];[raw endEncoding];}
+ *result=_effect;
+ if(windowAdmit&&!_failedImages.count&&!*issue&&os_proc_available_memory()>=256ull*1024*1024){id<MTLTexture> fresh=[self frameTextureWidth:target.width height:target.height];if(fresh&&[self copyBackgroundTexture:_effect to:fresh command:cmd])[self storeWindow:fresh key:windowKey];}
  *encoder=[self encoder:cmd target:target clear:NO];if(!*encoder){Note(issue,@"Cannot resume window scene pass");return NO;}
  int blend=p.blend,flag=p.flag;float opacity=p.opacity;p=MetalParams{};p.blend=family==120?28:blend;p.flag=flag;p.opacity=family==120?woh_ios::groupOpacity(opacity):opacity;p.finalFamily=family;p.bounds[0]=.5f/W;p.bounds[1]=.5f/H;p.bounds[2]=1-.5f/W;p.bounds[3]=1-.5f/H;return YES;
 }
@@ -1063,7 +1093,41 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  }
  return @[S(s,@"runtimeEpoch"),S(s,@"language"),[layers copy],@(target.width),@(target.height),@(_fastLinearSampling),@(![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableFixedSceneBlend"]),@(_tileBlendPSO!=nil&&![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableTileSceneBlend"])];
 }
-- (void)clearStaticBackgrounds {[_backgroundTextures removeAllObjects];[_backgroundOrder removeAllObjects];_backgroundBytes=0;_backgroundLastCandidate=nil;}
+- (void)clearStaticBackgrounds {[_backgroundTextures removeAllObjects];[_backgroundOrder removeAllObjects];_backgroundBytes=0;_backgroundLastCandidate=nil;[_prefixTextures removeAllObjects];[_prefixOrder removeAllObjects];_prefixPreviousContext=nil;_prefixPreviousUnits=nil;[_windowTextures removeAllObjects];[_windowOrder removeAllObjects];[_windowCandidates removeAllObjects];}
+// Separate bounded LRU of immutable, exact RGBA8 prefix surfaces.
+- (void)storePrefix:(id<MTLTexture>)texture key:(NSArray *)key {
+ if(!texture||!key||os_proc_available_memory()<256ull*1024*1024)return;
+ if(!_prefixTextures){_prefixTextures=[NSMutableDictionary dictionary];_prefixOrder=[NSMutableArray array];}
+ if(_prefixTextures[key])return;NSUInteger cost=texture.width*texture.height*4,bytes=0;constexpr NSUInteger budget=16*1024*1024;
+ if(cost>budget)return;for(id<MTLTexture> t in _prefixTextures.allValues)bytes+=t.width*t.height*4;
+ while(_prefixOrder.count&&(_prefixOrder.count>=2||bytes+cost>budget)){NSArray *victim=_prefixOrder.firstObject;id<MTLTexture> t=_prefixTextures[victim];bytes-=t.width*t.height*4;[_prefixTextures removeObjectForKey:victim];[_prefixOrder removeObjectAtIndex:0];++_prefixEvictions;}
+ _prefixTextures[key]=texture;[_prefixOrder addObject:key];++_prefixStores;
+}
+// Independent straight-RGBA window prepass cache. Alpha of the parent is
+// applied only in the final scene composite, never in the cached prepass.
+- (void)storeWindow:(id<MTLTexture>)texture key:(NSArray *)key {
+ if(!texture||!key||os_proc_available_memory()<256ull*1024*1024)return;
+ if(!_windowTextures){_windowTextures=[NSMutableDictionary dictionary];_windowOrder=[NSMutableArray array];}
+ if(_windowTextures[key])return;NSUInteger cost=texture.width*texture.height*4,bytes=0;constexpr NSUInteger budget=16*1024*1024;
+ if(cost>budget)return;for(id<MTLTexture> t in _windowTextures.allValues)bytes+=t.width*t.height*4;
+ while(_windowOrder.count&&(_windowOrder.count>=2||bytes+cost>budget)){NSArray *victim=_windowOrder.firstObject;id<MTLTexture> t=_windowTextures[victim];bytes-=t.width*t.height*4;[_windowTextures removeObjectForKey:victim];[_windowOrder removeObjectAtIndex:0];++_windowEvictions;}
+ _windowTextures[key]=texture;[_windowOrder addObject:key];++_windowStores;
+}
+// Root + all children in original order. Never split a window group or
+// move a destination-dependent blend ahead of its preceding root draws.
+- (NSArray *)prefixUnits:(NSDictionary *)s {
+ NSArray *layers=A(s[@"layers"]);NSMutableDictionary *roots=[NSMutableDictionary dictionary],*children=[NSMutableDictionary dictionary];NSMutableSet *ids=[NSMutableSet set];
+ for(id raw in layers){NSDictionary *l=D(raw);NSNumber *lid=l[@"id"],*parent=l[@"parent"];if(!l||![lid isKindOfClass:NSNumber.class]||![parent isKindOfClass:NSNumber.class]||[ids containsObject:lid])return nil;[ids addObject:lid];
+  if(parent.doubleValue<0)roots[lid]=l;else{NSMutableArray *group=children[parent];if(!group){group=[NSMutableArray array];children[parent]=group;}[group addObject:l];}}
+ for(NSNumber *parent in children)if(!D(D(roots[parent])[@"window"]))return nil;
+ NSMutableArray *units=[NSMutableArray array];for(NSDictionary *l in layers){if(N(l,@"parent",-1)>=0)continue;
+  NSMutableArray *members=[NSMutableArray arrayWithObject:l];[members addObjectsFromArray:children[l[@"id"]]?:@[]];NSMutableArray *visual=[NSMutableArray array];
+  for(NSDictionary *member in members){NSMutableDictionary *m=[member mutableCopy];[m removeObjectForKey:@"preload"];[visual addObject:[m copy]];}[units addObject:[visual copy]];
+ }return [units copy];
+}
+- (void)pinCachedLayers:(NSArray *)layers language:(NSString *)language {
+ if(!_frameImages||!_sceneImages)return;for(NSDictionary *layer in layers){NSString *name=S(layer,@"image");if(!name.length)continue;if(!name.pathExtension.length)name=[name stringByAppendingString:@".mzp"];name=[self localized:name.lowercaseString language:language];WOHMetalImage *img=_sceneImages[name];if(img)_frameImages[name]=img;}
+}
 - (id<MTLTexture>)cachedBackground:(NSArray *)key {
  if(!key)return nil;return _backgroundTextures[key];
 }
@@ -1106,6 +1170,20 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  BOOL admit=backgroundKey&&([_backgroundLastCandidate isEqual:backgroundKey]||[S(s,@"waiting") isEqual:@"transitionReady"]);
  if(!oldScene)_backgroundLastCandidate=backgroundKey;
  if(reused){[_backgroundOrder removeObject:backgroundKey];[_backgroundOrder addObject:backgroundKey];}
+ NSUInteger prefixSkip=0,prefixSave=0;NSArray *prefixSaveKey=nil;id<MTLTexture> prefixTexture=nil;
+ if(!oldScene){
+  BOOL allow=backgroundKey&&!ParticleBlocksReuse(s[@"particles"])&&LayeredBackgroundEnabled();
+  NSArray *units=allow?[self prefixUnits:s]:nil;NSMutableArray *context=units?[backgroundKey mutableCopy]:nil;if(context)[context removeObjectAtIndex:2];
+  if(units.count>1&&!reused){
+   for(NSArray *key in _prefixOrder){NSArray *part=key[1];if(![key[0] isEqual:context]||part.count>=units.count||part.count<=prefixSkip)continue;
+    if([part isEqual:[units subarrayWithRange:NSMakeRange(0,part.count)]]){prefixSkip=part.count;prefixTexture=_prefixTextures[key];}}
+   if(prefixTexture){NSArray *hit=@[context,[units subarrayWithRange:NSMakeRange(0,prefixSkip)]];[_prefixOrder removeObject:hit];[_prefixOrder addObject:hit];}
+   if(!admit&&[_prefixPreviousContext isEqual:context]){NSUInteger common=woh_ios::render_reuse::commonPrefix(units.count,_prefixPreviousUnits.count,[&](size_t i){return [units[i] isEqual:_prefixPreviousUnits[i]];});
+    if(woh_ios::render_reuse::partialPrefix(common,prefixSkip,units.count)){BOOL worthwhile=common>=2;for(NSUInteger i=0;i<common&&!worthwhile;++i){NSDictionary *root=[units[i] firstObject];worthwhile=D(root[@"window"])!=nil||(N(root,@"blend",0)!=0&&N(root,@"blend",0)!=3);}if(worthwhile){prefixSave=common;prefixSaveKey=@[[context copy],[units subarrayWithRange:NSMakeRange(0,common)]];}}}
+  }
+  _prefixPreviousContext=[context copy];_prefixPreviousUnits=units;
+ }
+ if(prefixTexture){++_prefixHits;_prefixRootsSkipped+=prefixSkip;[self pinCachedLayers:A(s[@"layers"]) language:S(s,@"language")];}
  if(reused){++_backgroundHits;if(D(s[@"transition"]))++_transitionBackgroundHits;if(_frameImages&&_sceneImages)for(NSDictionary *layer in A(s[@"layers"])){
    NSString *name=S(layer,@"image");if(!name.length)continue;if(!name.pathExtension.length)name=[name stringByAppendingString:@".mzp"];
    name=[self localized:name.lowercaseString language:S(s,@"language")];WOHMetalImage *img=_sceneImages[name];if(img)_frameImages[name]=img;
@@ -1113,7 +1191,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  id<MTLRenderCommandEncoder> enc=[self encoder:cmd target:target clear:!reused||inlineCopy];if(!enc){Note(issue,@"Cannot create scene render encoder");return NO;}BOOL ok=YES,particlesOK=YES;
  // The base is opaque (scene pass clears to alpha 1). Exact texel reads,
  // same target dimensions, no resampling or extra blit/load pass on a hit.
- if(inlineCopy){MetalParams p;p.kind=16;auto q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);[self encodeQuad:q params:p image:cached palette:_white encoder:enc];++_backgroundInlineHits;}
+ if(inlineCopy||prefixTexture){if(prefixTexture)[enc setRenderPipelineState:_rawPSO];MetalParams p;p.kind=16;auto q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);[self encodeQuad:q params:p image:(inlineCopy?cached:prefixTexture) palette:_white encoder:enc];if(prefixTexture)[enc setRenderPipelineState:_scenePSO];if(inlineCopy)++_backgroundInlineHits;}
  NSDictionary *wave=D(s[@"screenWave"]);BOOL waveDrawn=NO;
  NSDictionary *particleState=D(s[@"particles"]);NSMutableArray<NSDictionary *> *particleSprites=[NSMutableArray array];NSString *fallRevision=@"0",*focusRevision=@"0";BOOL particlePending=NO;
  for(NSString *familyName in @[@"fallNote",@"focusLine"]){NSDictionary *family=D(particleState[familyName]);if(!family)continue;
@@ -1122,9 +1200,11 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
   for(id resource in resources){if(![resource isKindOfClass:NSString.class]){particlesOK=NO;Note(issue,@"Invalid particle resource name");continue;}WOHMetalImage *loaded=[self image:resource language:S(s,@"language")];if(!loaded){particlesOK=NO;Note(issue,[NSString stringWithFormat:@"Missing particle resource: %@",resource]);}}
   for(id sprite in A(family[@"sprites"]))if(D(sprite))[particleSprites addObject:sprite];
  }
- NSUInteger particleCursor=0;
+ NSUInteger particleCursor=0,rootCursor=0;
  if(!reused){
- for(id obj in A(s[@"layers"])) {NSDictionary *l=D(obj);if(!l)continue;if(N(l,@"parent",-1)<0){if(wave&&!waveDrawn&&N(l,@"z",0)>22559){waveDrawn=YES;if(![self drawScreenWave:wave command:cmd target:target encoder:&enc issue:issue]){[enc endEncoding];return NO;}}if(![self drawParticles:particleSprites cursor:&particleCursor before:N(l,@"z",0) language:S(s,@"language") encoder:enc issue:issue])particlesOK=NO;}if(_titleMenuSuppressed&&[S(s,@"scene") isEqual:@"title"]){NSInteger layerID=(NSInteger)N(l,@"id",-1);if(layerID>=10&&layerID<=15)continue;}float a=N(l,@"alpha",1);BOOL zeroWave40=N(D(l[@"wave"]),@"preset",0)==40&&N(l,@"blend",0)==17&&N(l,@"blendFlag",0)==1&&[l[@"enabled"] boolValue];if(a<=.0001&&!D(l[@"alphaRule"])&&!zeroWave40)continue;
+ for(id obj in A(s[@"layers"])) {NSDictionary *l=D(obj);if(!l)continue;if(N(l,@"parent",-1)<0){
+  if(prefixSave&&rootCursor==prefixSave&&ok&&particlesOK&&!*issue&&!_failedImages.count&&os_proc_available_memory()>=256ull*1024*1024){id<MTLTexture> fresh=[self frameTextureWidth:target.width height:target.height];if(fresh){[enc endEncoding];if([self copyBackgroundTexture:target to:fresh command:cmd])[self storePrefix:fresh key:prefixSaveKey];enc=[self encoder:cmd target:target clear:NO];if(!enc){Note(issue,@"Cannot resume prefix pass");return NO;}}}
+  if(rootCursor++<prefixSkip)continue;if(wave&&!waveDrawn&&N(l,@"z",0)>22559){waveDrawn=YES;if(![self drawScreenWave:wave command:cmd target:target encoder:&enc issue:issue]){[enc endEncoding];return NO;}}if(![self drawParticles:particleSprites cursor:&particleCursor before:N(l,@"z",0) language:S(s,@"language") encoder:enc issue:issue])particlesOK=NO;}if(_titleMenuSuppressed&&[S(s,@"scene") isEqual:@"title"]){NSInteger layerID=(NSInteger)N(l,@"id",-1);if(layerID>=10&&layerID<=15)continue;}float a=N(l,@"alpha",1);BOOL zeroWave40=N(D(l[@"wave"]),@"preset",0)==40&&N(l,@"blend",0)==17&&N(l,@"blendFlag",0)==1&&[l[@"enabled"] boolValue];if(a<=.0001&&!D(l[@"alphaRule"])&&!zeroWave40)continue;
   if(N(l,@"decimalMode",0)!=0&&!D(l[@"noise"])){ok=NO;Note(issue,@"Unsupported decimal noise without state");continue;}
   if(N(l,@"parent",-1)>=0){BOOL valid=NO;for(id obj2 in A(s[@"layers"])){NSDictionary *parent=D(obj2);if(N(parent,@"id",-2)==N(l,@"parent",-1)&&D(parent[@"window"])&&N(parent,@"parent",-1)<0){valid=YES;break;}}if(!valid){ok=NO;Note(issue,@"Missing or nested native window parent");}continue;}
   NSString *name=S(l,@"image");if(!name.length&&!l[@"color"])continue;
@@ -1149,7 +1229,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
    if(std::min(u0,u1)<-.00001||std::min(v0,v1)<-.00001||std::max(u0,u1)>1.00001||std::max(v0,v1)>1.00001||u0==u1||v0==v1)throw std::runtime_error("Source crop out of bounds");
    p.bounds[0]=std::min(u0,u1)+.5f/tw;p.bounds[1]=std::min(v0,v1)+.5f/th;p.bounds[2]=std::max(u0,u1)-.5f/tw;p.bounds[3]=std::max(v0,v1)-.5f/th;
    auto q=woh_ios::quad(x,y,w,h,N(l,@"rotation",0),N(l,@"pivotX",.5),N(l,@"pivotY",.5),u0,v0,u1,v1,(int)N(l,@"matrixMode",0),N(l,@"intrinsicWidth",1),N(l,@"intrinsicHeight",1));
-   if(D(l[@"window"])){if(![self prepareWindow:l scene:s image:tex sourceWidth:img.sourceWidth?:tex.width sourceHeight:img.sourceHeight?:tex.height palette:palette quad:q params:p command:cmd target:target encoder:&enc issue:issue]){if(enc)[enc endEncoding];return NO;}tex=_effect;palette=_white;q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);}
+   if(D(l[@"window"])){if(![self prepareWindow:l scene:s image:tex sourceWidth:img.sourceWidth?:tex.width sourceHeight:img.sourceHeight?:tex.height palette:palette quad:q params:p command:cmd target:target encoder:&enc result:&tex issue:issue]){if(enc)[enc endEncoding];return NO;}palette=_white;q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);}
    else if(D(l[@"wave"])||D(l[@"noise"])){if(![self prepareLocalEffect:l scene:s image:tex sourceWidth:img.sourceWidth?:tex.width sourceHeight:img.sourceHeight?:tex.height palette:palette quad:q params:p command:cmd target:target encoder:&enc oldScene:oldScene issue:issue]){if(enc)[enc endEncoding];return NO;}tex=_effect;palette=_white;q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);}
    id<MTLRenderPipelineState> fixedPSO=nil;
    if(p.kind==0&&!p.pad&&!rule&&!D(l[@"window"])&&!D(l[@"wave"])&&!D(l[@"noise"])&&![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableFixedSceneBlend"])fixedPSO=_fixedBlendPSOs[@(p.blend)];
@@ -1453,7 +1533,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  }
  if(overlap)reuse=NO;
  NSUInteger transitionGPUStart=_transitionTextOldGPU+_transitionTextNewGPU;
- NSUInteger backgroundHitsBefore=_backgroundHits,tileBefore=_tileBlendDraws,tileLegacyBefore=_tileBlendLegacyDraws;double sceneStart=CACurrentMediaTime();
+ NSUInteger backgroundHitsBefore=_backgroundHits,tileBefore=_tileBlendDraws,tileLegacyBefore=_tileBlendLegacyDraws,prefixBefore=_prefixHits,windowBefore=_windowHits;double sceneStart=CACurrentMediaTime();
  if(!reuse){
  _frameImages=[NSMutableDictionary dictionary];
  if(tr&&mode==0){NSString *key=[NSString stringWithFormat:@"%@/%@",S(state,@"runtimeEpoch"),tr[@"id"]];if(![_noiseTransitionKey isEqual:key]){_noiseTransitionKey=key;_oldNoiseFrames=[NSMutableDictionary dictionary];for(NSString *k in _noiseFrames){WOHNoiseFrame *src=_noiseFrames[k],*copy=[WOHNoiseFrame new];copy->timeline=src->timeline;copy.layer=src.layer;copy.profile=src.profile;_oldNoiseFrames[k]=copy;}}if(!old||!tr[@"id"]||D(old[@"movie"])){Note(&issue,@"Missing old scene or unsupported video-frame transition");_captureKey=nil;}
@@ -1468,7 +1548,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  id<MTLRenderCommandEncoder> final=[cmd renderCommandEncoderWithDescriptor:pass];if(!final){Note(&issue,@"Cannot create display pass");}else{[final setRenderPipelineState:_displayPSO];auto fitPixels=woh_ios::gameCanvas(drawable.texture.width,drawable.texture.height);MTLViewport vp={fitPixels.x,fitPixels.y,fitPixels.w,fitPixels.h,0,1};[final setViewport:vp];MetalParams p;p.kind=1;auto q=woh_ios::quad(0,0,W,H,0,.5,.5,0,0,1,1);[self encodeQuad:q params:p image:_current palette:_white encoder:final];[self encodeReadingMode:final state:state];[self encodePCMenu:final];[self encodeFrontend:final];[final endEncoding];[cmd presentDrawable:drawable];}
  _renderTiming.finalPass.add(CACurrentMediaTime()-finalStart);
  if(_frameImages){_sceneImages=_frameImages;_frameImages=nil;}
- BOOL didPresent=final!=nil;BOOL backgroundReused=_backgroundHits>backgroundHitsBefore;BOOL usedTileBlend=_tileBlendDraws>tileBefore,usedLegacyTileBlend=_tileBlendLegacyDraws>tileLegacyBefore;
+ BOOL didPresent=final!=nil;BOOL backgroundReused=_backgroundHits>backgroundHitsBefore;BOOL usedTileBlend=_tileBlendDraws>tileBefore,usedLegacyTileBlend=_tileBlendLegacyDraws>tileLegacyBefore;BOOL usedPrefix=_prefixHits>prefixBefore,usedWindow=_windowHits>windowBefore;
  uint64_t dynamicSegment=_dynamicKind&&!self.hidden?_dynamicSegment:0;
  NSInteger dynamicKind=_dynamicKind;
  BOOL usedTransitionGPU=transitionGPUStart!=_transitionTextOldGPU+_transitionTextNewGPU;
@@ -1487,7 +1567,7 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
     ++v->_renderTiming.completed;v->_renderTiming.errors+=gpuError!=nil;
     v->_renderTiming.callbackHop.add(CACurrentMediaTime()-completedAt);
     v->_renderTiming.submitToComplete.add(completedAt-submitAt);
-    if(!gpuError&&completed.GPUStartTime>0&&completed.GPUEndTime>=completed.GPUStartTime){double gpuDuration=completed.GPUEndTime-completed.GPUStartTime;v->_renderTiming.gpu.add(gpuDuration);if(usedTileBlend)v->_tileBlendFrameGPU.add(gpuDuration);if(usedLegacyTileBlend)v->_legacyTileBlendFrameGPU.add(gpuDuration);if(backgroundReused)v->_cachedBackgroundGPU.add(gpuDuration);else v->_uncachedBackgroundGPU.add(gpuDuration);if(!dynamicKind)v->_idleSceneGPU.add(gpuDuration);if(dynamicKind==2){if(reducedAnimation)v->_reducedAnimationGPU.add(gpuDuration);else v->_nativeAnimationGPU.add(gpuDuration);}else if(dynamicKind==1)v->_revealGPU.add(gpuDuration);v->_renderTiming.queue.add(completed.GPUStartTime-submitAt);}
+    if(!gpuError&&completed.GPUStartTime>0&&completed.GPUEndTime>=completed.GPUStartTime){double gpuDuration=completed.GPUEndTime-completed.GPUStartTime;v->_renderTiming.gpu.add(gpuDuration);if(usedPrefix)v->_prefixFrameGPU.add(gpuDuration);if(usedWindow)v->_windowFrameGPU.add(gpuDuration);if(usedTileBlend)v->_tileBlendFrameGPU.add(gpuDuration);if(usedLegacyTileBlend)v->_legacyTileBlendFrameGPU.add(gpuDuration);if(backgroundReused)v->_cachedBackgroundGPU.add(gpuDuration);else v->_uncachedBackgroundGPU.add(gpuDuration);if(!dynamicKind)v->_idleSceneGPU.add(gpuDuration);if(dynamicKind==2){if(reducedAnimation)v->_reducedAnimationGPU.add(gpuDuration);else v->_nativeAnimationGPU.add(gpuDuration);}else if(dynamicKind==1)v->_revealGPU.add(gpuDuration);v->_renderTiming.queue.add(completed.GPUStartTime-submitAt);}
    }
    if(!gpuError){++v->_perfCommands;if(didPresent){++v->_perfFrames;if(!issue&&dynamicSegment&&v->_generation==generation&&v->_dynamicSegment==dynamicSegment){v->_dynamicCadence.record(dynamicSegment,completedAt);if(dynamicKind==1)v->_renderTiming.revealComplete.record(dynamicSegment,completedAt);else if(dynamicKind==2)v->_renderTiming.transitionComplete.record(dynamicSegment,completedAt);}}double dt=completed.GPUEndTime-completed.GPUStartTime;if(completed.GPUStartTime>0&&dt>=0&&std::isfinite(dt)){++v->_perfGPUFrames;v->_perfGPUSeconds+=dt;}}
    if(gpuError){v->_tileBlendPSO=nil;[v->_fixedBlendPSOs removeAllObjects];v->_particlePSO=nil;v->_alternateSurfaces=nil;if(usedTransitionGPU&&v->_generation==generation)v->_transitionTextFault=YES;if(v->_persistentGlyphTexture||v->_persistentGlyphPages){v->_persistentGlyphFault=YES;[v resetPersistentGlyphAtlas];[v->_gpuTextPages removeAllObjects];} [v->_gpuTextGroups removeAllObjects];++v->_gpuTextGroupEpoch;v->_pipelineFailure=gpuError;[v clearStaticBackgrounds];v->_captureKey=nil;v->_hasRenderedFrame=NO;v->_renderedSnapshot=nil;}
@@ -1558,11 +1638,12 @@ static BOOL ReadingModeAllowed(NSDictionary *s){return [S(s,@"scene") isEqual:@"
  rate(@"DisplayLink",p.display);rate(@"Runtime tick",p.tick);rate(@"request",p.request);rate(@"draw callback",p.draw);rate(@"submit",p.submit);rate(@"completion",_dynamicCadence);rate(@"reveal completion",p.revealComplete);rate(@"transition/animation completion",p.transitionComplete);
  NSMutableArray<NSString *> *timings=[NSMutableArray array];
  auto time=[&](NSString *name,const woh_ios::render_timing::Timing& t){[timings addObject:[NSString stringWithFormat:@"%@: %.2f/%.2f ms (n=%llu, >16.7/>50 %llu/%llu)",name,t.avgMs(),t.peakMs(),(unsigned long long)t.count,(unsigned long long)t.over16,(unsigned long long)t.over50]];};
- time(@"drawable+pass",p.drawable);time(@"scene encode",p.scene);time(@"final pass",p.finalPass);time(@"CPU precommit",p.cpuEncode);time(@"commit call",p.commit);time(@"GPU execution",p.gpu);time(@"submit-to-GPU start",p.queue);time(@"submit-to-complete",p.submitToComplete);time(@"completion-to-main",p.callbackHop);time(@"animation GPU reduced",_reducedAnimationGPU);time(@"animation GPU ordinary",_nativeAnimationGPU);time(@"reveal GPU",_revealGPU);time(@"surface resize",_resizeTiming);time(@"particle CPU encode",_particleEncode);time(@"transition scene CPU",_transitionEncode);time(@"cached-background frame GPU",_cachedBackgroundGPU);time(@"other frame GPU",_uncachedBackgroundGPU);time(@"idle frame GPU",_idleSceneGPU);time(@"cold image main",_coldImageTiming);time(@"tile blend frame GPU",_tileBlendFrameGPU);time(@"legacy 19/21/22 frame GPU",_legacyTileBlendFrameGPU);
+ time(@"drawable+pass",p.drawable);time(@"scene encode",p.scene);time(@"final pass",p.finalPass);time(@"CPU precommit",p.cpuEncode);time(@"commit call",p.commit);time(@"GPU execution",p.gpu);time(@"submit-to-GPU start",p.queue);time(@"submit-to-complete",p.submitToComplete);time(@"completion-to-main",p.callbackHop);time(@"animation GPU reduced",_reducedAnimationGPU);time(@"animation GPU ordinary",_nativeAnimationGPU);time(@"reveal GPU",_revealGPU);time(@"surface resize",_resizeTiming);time(@"particle CPU encode",_particleEncode);time(@"transition scene CPU",_transitionEncode);time(@"cached-background frame GPU",_cachedBackgroundGPU);time(@"other frame GPU",_uncachedBackgroundGPU);time(@"idle frame GPU",_idleSceneGPU);time(@"cold image main",_coldImageTiming);time(@"tile blend frame GPU",_tileBlendFrameGPU);time(@"legacy 19/21/22 frame GPU",_legacyTileBlendFrameGPU);time(@"prefix cache frame GPU",_prefixFrameGPU);time(@"window cache frame GPU",_windowFrameGPU);
  NSString *animation=[NSString stringWithFormat:@"Animation render: preset %ld / lock %@ / activity %@ / active %lux%lu / reduced frames %lu / switches %lu / surface reuse %lu / surface allocations %lu / resize failures %lu / alternate sets %d / transition overlaps %lu / transition background hits %lu",(long)_animationRenderPreset,_animationRenderLock?@"on":@"off",_animationActivityReason?:@"idle",(unsigned long)_renderWidth,(unsigned long)_renderHeight,(unsigned long)_animationLowFrames,(unsigned long)_sizeSwitches,(unsigned long)_surfaceReuse,(unsigned long)_surfaceAllocations,(unsigned long)_sizeFailures,_alternateSurfaces.count==4?1:0,(unsigned long)_animationOverlaps,(unsigned long)_transitionBackgroundHits];
  NSString *diagnostic=[[NSString stringWithFormat:@"Dynamic pipeline cadence: %@\nPipeline timings avg/peak (all scene frames): %@\nPipeline counts: requests %llu / draw callbacks %llu / submits %llu / completions %llu / errors %llu / missing drawable %llu / dynamic clock skips %llu\nPipeline defer reasons: %@",[rates componentsJoinedByString:@" / "],[timings componentsJoinedByString:@" / "],(unsigned long long)p.requests,(unsigned long long)p.draws,(unsigned long long)p.submits,(unsigned long long)p.completed,(unsigned long long)p.errors,(unsigned long long)p.noDrawable,(unsigned long long)p.clockSkips,RenderReasons(_pipelineBlockReasons)] stringByAppendingFormat:@"\n%@\nParticle batches: %@ / sprites %lu / draws %lu / instanced sprites %lu\nPlain-layer hardware bilinear draws: %lu",animation,(_particlePSO&&![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableParticleBatch"])?@"on":@"legacy",(unsigned long)_particleSpritesDrawn,(unsigned long)_particleDrawCalls,(unsigned long)_particleBatchedSprites,(unsigned long)_linearFastDraws];
  diagnostic=[diagnostic stringByAppendingFormat:@"\nFixed scene blends: %lu / modes %@ / legacy modes %@\nQuiet scene reuse: %lu\nBackground key changes: %@",(unsigned long)_fixedBlendDraws,RenderReasons(_fixedBlendModes),RenderReasons(_legacyBlendModes),(unsigned long)_quietSceneReuse,RenderReasons(_backgroundChanges)];
  diagnostic=[diagnostic stringByAppendingFormat:@"\nTile scene blends: %@ / draws %lu / modes %@ / legacy 19/21/22 %lu / avoided logical copy pixels %llu",(_tileBlendPSO&&![NSUserDefaults.standardUserDefaults boolForKey:@"woh.disableTileSceneBlend"])?@"on":@"legacy",(unsigned long)_tileBlendDraws,RenderReasons(_tileBlendModes),(unsigned long)_tileBlendLegacyDraws,(unsigned long long)_tileBlendCopyPixels];
+ diagnostic=[diagnostic stringByAppendingFormat:@"\nLayered background: %@ / prefix hits %lu / stores %lu / roots skipped %lu / evictions %lu / entries %lu / window hits %lu / stores %lu / evictions %lu / entries %lu",LayeredBackgroundEnabled()?@"on":@"off",(unsigned long)_prefixHits,(unsigned long)_prefixStores,(unsigned long)_prefixRootsSkipped,(unsigned long)_prefixEvictions,(unsigned long)_prefixOrder.count,(unsigned long)_windowHits,(unsigned long)_windowStores,(unsigned long)_windowEvictions,(unsigned long)_windowOrder.count];
  return [diagnostic stringByAppendingFormat:@"\nBackground cache: entries %lu / %.2f MiB / stores %lu / evictions %lu / inline hits %lu\nMerged transition passes: %lu / bounded text groups: %lu\nBlend region copies: %lu / avoided pixels %llu\nTransition warm gate: waits %lu / timeout while decoding %lu",(unsigned long)_backgroundOrder.count,_backgroundBytes/1048576.,(unsigned long)_backgroundStores,(unsigned long)_backgroundEvictions,(unsigned long)_backgroundInlineHits,(unsigned long)_mergedTransitions,(unsigned long)_boundedTextGroups,(unsigned long)_blendRegionCopies,(unsigned long long)_blendCopyPixelsSaved,(unsigned long)_transitionWarmWaits,(unsigned long)_transitionWarmTimeouts];
 }
 - (NSDictionary<NSString *,NSNumber *> *)takePerformanceSample {NSDictionary *sample=@{@"dynamicFPS":@(_dynamicCadence.fps()),@"dynamicIntervals":@(_dynamicCadence.intervals),@"warmRescuePercent":@(_imageTotals.warmRescuePercent()),@"warmRescueDemand":@(_imageTotals.warm+_imageTotals.cold),@"frames":@(_perfFrames),@"commands":@(_perfCommands),@"loadingImages":@(_warmBusy?1:0),@"failedImages":@(_failedImages.count),@"gpuFrames":@(_perfGPUFrames),@"gpuSeconds":@(_perfGPUSeconds),@"renderWidth":@(_renderWidth),@"renderHeight":@(_renderHeight),@"cacheHits":@(_cacheHits),@"cacheMisses":@(_cacheMisses),@"warmHits":@(_warmCacheHits),@"warmLoads":@(_warmLoads),@"warmBytes":@(_warmBytes),@"warmCandidates":@(_warmCandidateCount),@"warmAttempted":@(_warmAttemptCount),@"warmFailures":@(_warmFailures),@"warmOversize":@(_warmOversizeSkips)};_perfFrames=_perfGPUFrames=_perfCommands=0;_perfGPUSeconds=0;_cacheHits=_cacheMisses=_warmCacheHits=_warmLoads=_warmBytes=0;return sample;}

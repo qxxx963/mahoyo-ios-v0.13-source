@@ -3,6 +3,12 @@
 #include <algorithm>
 #include <cstddef>
 namespace woh_ios::render_reuse {
+// Only a contiguous, strictly shorter root prefix may be reused/admitted.
+template<class Equal> inline std::size_t commonPrefix(std::size_t a,std::size_t b,Equal equal){
+ std::size_t n=0;while(n<std::min(a,b)&&equal(n))++n;return n;
+}
+inline bool partialPrefix(std::size_t n,std::size_t hit,std::size_t total){return n>hit&&n<total;}
+
 // Particle family objects are present even when the effect is idle. Unknown
 // or malformed families must not bypass the renderer's resource handling.
 inline bool familyBlocks(bool valid,bool active,bool pending,bool resources,bool sprites){
