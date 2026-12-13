@@ -1,7 +1,15 @@
-name: iOS runtime preview
+name: iOS runtime preview (完整源码 ZIP)
 on:
   workflow_dispatch:
     inputs:
+      source_mode:
+        description: Source location (archive recommended; auto uses release-source.zip if present)
+        type: choice
+        options:
+          - auto
+          - archive
+          - repository
+        default: auto
       experimental_jit:
         description: Build experimental ARM64 JIT (disabled at runtime unless explicitly launched)
         type: boolean
@@ -35,19 +43,91 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Select complete release source
+        id: source
+        shell: bash
+        env:
+          SOURCE_MODE: ${{ inputs.source_mode }}
+        run: |
+          set -euo pipefail
+          archive="$GITHUB_WORKSPACE/release-source.zip"
+          mode="${SOURCE_MODE:-auto}"
+          if [[ "$mode" == archive || ( "$mode" == auto && -f "$archive" ) ]]; then
+            test -f "$archive" || { echo 'Missing release-source.zip at repository root'; exit 1; }
+            stage="$RUNNER_TEMP/mahoyo-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+            python3 - "$archive" "$stage" <<'PYEXTRACT'
+          #!/usr/bin/env python3
+          """Extract a complete Mahoyo source archive to a NEW directory."""
+          import pathlib
+          import shutil
+          import stat
+          import sys
+          import zipfile
+
+          if len(sys.argv) != 3:
+              raise SystemExit("usage: extract-release-source.py ARCHIVE NEW_DIRECTORY")
+          archive, dest = map(pathlib.Path, sys.argv[1:])
+          with zipfile.ZipFile(archive) as z:
+              members = z.infolist()
+              if len(members) > 2000 or sum(i.file_size for i in members) > 128 * 1024 * 1024:
+                  raise SystemExit("Source archive exceeds safety limits")
+              seen = set()
+              for i in members:
+                  p = pathlib.PurePosixPath(i.filename)
+                  mode = i.external_attr >> 16
+                  if (p.is_absolute() or not p.parts or p.parts[0] != "mahoyo-ios"
+                          or ".." in p.parts or "\\" in i.filename or str(p) in seen
+                          or (stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR))):
+                      raise SystemExit(f"Unsafe or unexpected archive entry: {i.filename}")
+                  seen.add(str(p))
+              if "mahoyo-ios/scripts/ios-release-manifest.json" not in seen:
+                  raise SystemExit("Missing release manifest: use the original complete source ZIP")
+              dest.mkdir(parents=True, exist_ok=False)
+              try:
+                  z.extractall(dest)
+                  for i in members:
+                      if not i.is_dir():
+                          (dest / i.filename).chmod(0o644 | (i.external_attr >> 16 & 0o111))
+              except BaseException:
+                  shutil.rmtree(dest)
+                  raise
+          print(dest / "mahoyo-ios")
+          PYEXTRACT
+            dir="$stage/mahoyo-ios"
+            echo "directory=$dir" >> "$GITHUB_OUTPUT"
+            shasum -a 256 "$archive" | tee "$dir/source-archive-sha256.txt"
+            # Confirm the installed bootstrap is the same as the release workflow.
+            cmp -s "$GITHUB_WORKSPACE/.github/workflows/ios.yml" "$dir/.github/workflows/ios.yml" || { echo 'Version check failed: installed ios.yml differs from archive; replace workflow once'; exit 1; }
+            echo 'Source mode: complete archive (no old repository files used)'
+          elif [[ "$mode" == repository || "$mode" == auto ]]; then
+            dir="$GITHUB_WORKSPACE"
+            echo "directory=$dir" >> "$GITHUB_OUTPUT"
+            echo 'Source mode: repository files'
+          else
+            echo "Unknown source mode: $mode"; exit 1
+          fi
+          git -C "$GITHUB_WORKSPACE" rev-parse HEAD | tee "$dir/upstream-commit.txt"
       - name: Verify release source before build
+        id: release
+        working-directory: ${{ steps.source.outputs.directory }}
         shell: bash
         run: |
-          set -o pipefail
-          python3 scripts/check-ios-release.py 456 2>&1 | tee source-check.log
+          set -euo pipefail
+          if ! release_build=$(python3 scripts/check-ios-release.py --print-build 2>source-check.log); then
+            cat source-check.log >&2
+            exit 1
+          fi
+          cat source-check.log
+          echo "build=$release_build" >> "$GITHUB_OUTPUT"
       - name: Record source and tools
+        working-directory: ${{ steps.source.outputs.directory || github.workspace }}
         run: |
           set -o pipefail
-          git rev-parse HEAD | tee upstream-commit.txt
           { xcodebuild -version; cmake --version; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk iphoneos --find metal; xcrun --sdk iphoneos --find metallib; } 2>&1 | tee toolchain.log
           xcrun --sdk iphoneos --find metal
           xcrun --sdk iphoneos --find metallib
       - name: Configure
+        working-directory: ${{ steps.source.outputs.directory || github.workspace }}
         shell: bash
         run: |
           set -o pipefail
@@ -63,11 +143,15 @@ jobs:
             -DWOH_DISABLE_MATERIAL_SHADER=${{ inputs.legacy_materials }} \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO 2>&1 | tee configure.log
       - name: Build
+        working-directory: ${{ steps.source.outputs.directory || github.workspace }}
         shell: bash
         run: |
           set -o pipefail
           cmake --build build --config Release --target MahoyoIOS -- -resultBundlePath "$PWD/ios-build.xcresult" 2>&1 | tee build.log
       - name: Package unsigned preview IPA
+        env:
+          RELEASE_BUILD: ${{ steps.release.outputs.build }}
+        working-directory: ${{ steps.source.outputs.directory || github.workspace }}
         shell: bash
         run: |
           set -o pipefail
@@ -81,7 +165,7 @@ jobs:
           test -s "$app/capstone-LICENSE.txt"
           test -s "$app/capstone-LLVM-LICENSE.txt"
           # Verify compiled source identity and normalize unsigned bundle metadata.
-          bash scripts/verify-ios-build-version.sh "$app" 456
+          bash scripts/verify-ios-build-version.sh "$app" "$RELEASE_BUILD"
           # Verify the display name and compiled primary icon before packaging.
           if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜' ]]; then
             echo 'Unexpected app display name' >&2
@@ -108,6 +192,7 @@ jobs:
           unzip -tq MahoyoIOS-preview-unsigned.ipa
           PACKAGE
       - name: Summarize build failure
+        working-directory: ${{ steps.source.outputs.directory || github.workspace }}
         if: failure()
         shell: bash
         run: |
@@ -128,13 +213,14 @@ jobs:
         with:
           name: ios-build-preview
           path: |
-            MahoyoIOS-preview-unsigned.ipa
-            upstream-commit.txt
-            source-check.log
-            toolchain.log
-            ios-build.xcresult/
-            build.log
-            configure.log
-            package.log
-            build/SceneShaders.air.*.log
+            ${{ steps.source.outputs.directory || github.workspace }}/MahoyoIOS-preview-unsigned.ipa
+            ${{ steps.source.outputs.directory || github.workspace }}/upstream-commit.txt
+            ${{ steps.source.outputs.directory || github.workspace }}/source-archive-sha256.txt
+            ${{ steps.source.outputs.directory || github.workspace }}/source-check.log
+            ${{ steps.source.outputs.directory || github.workspace }}/toolchain.log
+            ${{ steps.source.outputs.directory || github.workspace }}/ios-build.xcresult/
+            ${{ steps.source.outputs.directory || github.workspace }}/build.log
+            ${{ steps.source.outputs.directory || github.workspace }}/configure.log
+            ${{ steps.source.outputs.directory || github.workspace }}/package.log
+            ${{ steps.source.outputs.directory || github.workspace }}/build/SceneShaders.air.*.log
           if-no-files-found: warn
