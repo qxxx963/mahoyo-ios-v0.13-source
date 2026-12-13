@@ -7,7 +7,7 @@ if [[ "$(uname -s)" != Darwin ]]; then
   echo 'This build requires macOS, full Xcode, the iPhoneOS SDK and CMake.' >&2
   exit 2
 fi
-python3 scripts/check-ios-release.py 455
+python3 scripts/check-ios-release.py 456
 command -v cmake >/dev/null
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
@@ -34,7 +34,7 @@ test -s "$app/steam11-source-profile.json"
 test -s "$app/capstone-LICENSE.txt"
 test -s "$app/capstone-LLVM-LICENSE.txt"
 # Verify compiled source identity and normalize unsigned bundle metadata.
-bash scripts/verify-ios-build-version.sh "$app" 455
+bash scripts/verify-ios-build-version.sh "$app" 456
 # Verify the display name and compiled primary icon before packaging.
 if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜' ]]; then
   echo 'Unexpected app display name' >&2
