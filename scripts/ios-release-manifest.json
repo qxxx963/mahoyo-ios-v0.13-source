@@ -1,17 +1,18 @@
 {
-  "build": 455,
+  "build": 456,
   "sha256": {
-    "ios/Info.plist": "4cacd70bc4429e242d2d41e4efd0192cb1f29763bf3cf6eab5746237f37002f9",
-    "ios/CMakeLists.txt": "99a61c81114f772d1ea5418f12371efaf6f35eeb45c7b3c7e4f3578a0367255f",
-    "ios/SceneView.mm": "4c72b7b3374860bddb8a7cf7b4a417b5e79b08fb9af57542a0e70df07ebea028",
-    "ios/main.mm": "aae00fcab001af807f2da0e03c6d199daafc00d7b4e4b6f69bc7a098b939e567",
+    "ios/Info.plist": "bd1da59347af8d3fd436d4a043169c8bc9dc6b2c60a52256858b1c5794feab4e",
+    "ios/CMakeLists.txt": "067fdeb9e4e6d2c2bb502d1f21518211e43ae0b0f0d36df6ee3df1ec7b9206b0",
+    "ios/SceneView.mm": "bc7d137f77f8a5900070d2a35d30bc0adcae1e1ddf87cf716ad79010e72ff8a8",
+    "ios/main.mm": "10dfaabde0deb337c4ad205cee5216b68b50b373b36ee38bcceddea123be58a1",
     "ios/SceneShaders.metal": "9f31a40c99288a1170efe5aa793b4ab60d6b02f48b1107dc4687e6e2d8c54953",
     "ios/CompileMetal.cmake": "2c46d9ae34b79092e0209ba2fa4b4e1bcc6aaa1cb98becfeaf075c6a497d544b",
     "ios/RenderMath.h": "f32c50c53493e32dcd1b5294973dd03ced4335e6aa3cad596568e81ae129bb00",
     "ios/AdvancedRenderMath.h": "3db7d1cf0cd3adcde5c1e94abad46debe3d564382bfe2b5c8d44d4013f7bce18",
     "ios/WindowRenderMath.h": "48ab7db71675180f7c46dfc5384a73cb9d3ca4a9d38e5f6bf18573c349722508",
     "scripts/verify-ios-build-version.sh": "8e36ff5e77bbbbbe1360df86d0b626f6009ee5ee74290fc6b88eb94d2d0a8991",
-    "scripts/build-ios-local.sh": "d7efbf117a0151401c19af8383816e96ae52373d43827fbe26886dfb6084968d",
-    ".github/workflows/ios.yml": "31ae6282e6143a748e285dd9b589a1309dc829039cc03277791cd99a60887d8f"
+    "scripts/build-ios-local.sh": "04b48a85d6875c1ba36a0bd76a1a2a312100b067f0b96387d5e6755837cab929",
+    ".github/workflows/ios.yml": "aea286f7813e8ac4429653aa14457bd58d2c4bac0a520ced55739df00898505e",
+    "ios/MaterialCachePolicy.h": "7e56e2e22395a7aa6b7e4903fb44ac3bcc23cf2d5094e99fc154e28f33468375"
   }
 }

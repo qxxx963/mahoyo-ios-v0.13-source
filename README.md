@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 455** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 456** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,15 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 455（混合版本源码检查）
+## 最新版本：v0.33 Build 456（灰度材质缓存准入修复）
+
+- Build 455 真机日志：525次灰度手动绘制、525次首次观察、523次候选淘汰、0次转换；动态30.9 FPS，GPU平均29.32ms，灰度手动整帧42.55ms。旧候选保留源纹理并计入64 MiB预算，存在候选循环淘汰。
+- 候选改为128项轻量身份/参数记录，不强持有源图或调色板。弱对象身份表使用递增编号防止地址复用导致错误命中。转换缓存仍为96 MiB、8项，计入转换纹理实际 Metal 分配大小与逻辑大小的较大值；源纹理由原图片缓存管理。
+- 灰度材质在有空余容量、输出不超过32 MiB且满足内存余量时首次即可转换；其余仍需重复观察。每命令缓冲最多一次转换，淘汰/分配失败后90个命令缓冲的冷却记录（最多128项）。低于512 MiB可用内存清理，新分配须保留该余量。首次使用不驱逐旧转换纹理。GPU在途资源与分配瞬时峰值仍可能超出缓存预算。
+- 新增 gray hits、eager stores、cooldown entries、largest gray source 等诊断；`woh.disableEagerGrayMaterial` 可关闭首次转换，保留轻量候选。原 RG8 灰度与混合 Shader 不变，仍有手动路径及兼容云构建选项。
+- 保留1080P设置、原视觉效果和功能；本版未实施后台预转换、独立文字合成或冷加载重构。主机政策验证不能替代 Xcode/Metal 编译及真机像素和性能验证。
+
+### 保留 Build 455（混合版本源码检查）
 
 - GitHub Actions 在 CMake 配置前核对版本及关键源码 SHA-256；旧文件混入时列出不匹配的路径。
 - 请将 ZIP 内 `mahoyo-ios/` 的内容（含隐藏的 `.github/`）作为仓库根目录完整替换，不要只上传工作流或脚本。若主动修改源码，应自行审查并更新发布清单。
