@@ -59,6 +59,13 @@ WOH_INLINE float blendChannel(int mode,float d,float s,float o,float sa,int flag
  default:return s;
  }
 }
+// Only the reviewed non-opaque modes are routed to framebuffer fetch.
+WOH_INLINE bool tileBlendSupported(int mode){return mode==19||mode==21||mode==22;}
+WOH_INLINE float tileBlendChannel(int mode,float dstPremul,float dstAlpha,float s,float o,float sa,int flag){
+ float d=dstAlpha>.00001f?unit(dstPremul/dstAlpha):0.f;
+ float a=sa*o;
+ return blendChannel(mode,d,s,o,sa,flag)*a+dstPremul*(1.f-a);
+}
 WOH_INLINE int nativeGray(int r,int g,int b){return (322*r+1096*g+112*b+765)/1530;}
 WOH_INLINE int nativeByte(int v,int brightness,int contrast){
  v=WOH_MIN(255,WOH_MAX(0,v+brightness));

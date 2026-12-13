@@ -10,6 +10,10 @@ on:
         description: Force original particle renderer (compatibility / comparison)
         type: boolean
         default: false
+      legacy_blends:
+        description: Disable framebuffer fetch (original 19/21/22 blend path for comparison)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -36,6 +40,7 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
             -DWOH_EXPERIMENTAL_JIT=${{ inputs.experimental_jit }} \
             -DWOH_DISABLE_PARTICLE_SHADER=${{ inputs.legacy_particles }} \
+            -DWOH_DISABLE_TILE_BLEND=${{ inputs.legacy_blends }} \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO 2>&1 | tee configure.log
       - name: Build
         shell: bash
@@ -87,7 +92,7 @@ jobs:
             echo '### iOS build failed'
             echo 'First matching compiler/configure errors (full logs in ios-build-preview):'
             echo '```text'
-            for log in toolchain.log configure.log build.log package.log build/SceneShaders.air.primary.log build/SceneShaders.air.legacy.log; do
+            for log in toolchain.log configure.log build.log package.log build/SceneShaders.air.primary.log build/SceneShaders.air.no-tile.log build/SceneShaders.air.legacy.log build/SceneShaders.air.legacy-no-tile.log; do
               if [[ -f "$log" ]]; then
                 echo "--- $log ---"
                 grep -Ei '(^|[[:space:]])(fatal error:|error:|CMake Error|BUILD FAILED|xcrun: error:)' "$log" | head -n 20 || true

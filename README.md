@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 448** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 449** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,15 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 448（特殊混合与静态帧优化）
+## 最新版本：v0.33 Build 449（19/21/22 片上混合优化）
+
+- 针对 Build 447 诊断中 19/21/22 共 875 次旧路径绘制，新增 Metal framebuffer fetch：在场景 Render Pass 内直接读取目标像素，保留原始手动双线性采样、色彩、透明度和混合公式，避免对应的目标纹理复制和 pass 重启。
+- 仅 Apple4 及以上 GPU、可创建相应管线且为普通根图层时启用；窗口、遮罩、波动、噪声等复杂材质保持旧路径。GPU 错误时禁用新管线并清空背景缓存。保留 Build 448 的固定功能混合。
+- 新诊断 `Tile scene blends`（状态、各模式次数、剩余旧路径次数、估算省略的逻辑复制像素）；`tile blend frame GPU` 与 `legacy 19/21/22 frame GPU` 为包含相应绘制的整帧 GPU 统计，两组可重叠，不是独立混合耗时。
+- GitHub Actions 新增 `legacy_blends`（默认 false），本地 `WOH_DISABLE_TILE_BLEND=ON`，或运行时 NSUserDefaults `woh.disableTileSceneBlend` 可回退。可选 Metal 着色器构建失败时自动尝试不含该着色器的版本，保留日志。
+- 不改分辨率、粒子、动画、存档和全解锁；静态/动态图层分离缓存未在本版实现。CPU 数学测试不能代替 Metal 编译和真机像素及帧率对照，实际性能待验证。
+
+### 保留 Build 448 特殊混合与静态帧优化
 
 - 针对 Build 447 真机日志（缓存命中 GPU 13.41ms，其他帧 43.50ms）：在不透明场景目标上，混合模式 1/2/7/9/10 使用 Metal 固定功能混合，避免结束场景 pass 并复制目标纹理。仅普通根图层启用；窗口、遮罩、波动、噪声以及其他混合模式继续使用旧路径。可用 `woh.disableFixedSceneBlend` 回退。GPU 硬件过滤及混合的舍入可能有细微差异，需真机对照。
 - 背景缓存键排除实际不会绘制的简单透明图层，保留窗口组完整状态；增加缓存键变化字段统计。不改缓存大小或资源预算。

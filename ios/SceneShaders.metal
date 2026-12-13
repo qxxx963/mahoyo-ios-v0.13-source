@@ -26,6 +26,13 @@ float4 sourceTexel(int2 xy,int2 lo,int2 hi,constant Params &p,texture2d<float> i
  if(p.colorMode||p.brightness||p.contrast)c.rgb=float3(nativeColor(int3(round(c.rgb*255.f)),p,palette))/255.f;
  return c;
 }
+// Same straight-RGBA sampling as the original copied-destination path.
+float4 sceneSource(float2 uv,float2 size,int2 lo,int2 hi,constant Params &p,texture2d<float> image,texture2d<float> palette){
+ float2 xy=uv*size-.5f;int2 base=int2(floor(xy));float2 f=fract(xy);
+ float4 top=mix(sourceTexel(base,lo,hi,p,image,palette),sourceTexel(base+int2(1,0),lo,hi,p,image,palette),f.x);
+ float4 bottom=mix(sourceTexel(base+int2(0,1),lo,hi,p,image,palette),sourceTexel(base+int2(1,1),lo,hi,p,image,palette),f.x);
+ return mix(top,bottom,f.y);
+}
 bool containsPixel(float2 pixel,float4 rect){return all(pixel>=rect.xy)&&all(pixel<rect.zw);}
 float2 logicalPixel(float2 pixel,uint width,uint height){return pixel*float2(1920.f/max(1u,width),1080.f/max(1u,height));}
 float patchAlpha(float2 pixel,constant Params &p,texture2d<float> atlas,float initial){
@@ -85,10 +92,7 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
   float a=c.a*p.tint.a*p.opacity;return float4(clamp(c.rgb*p.tint.rgb,0.f,1.f)*a,a);
  }
  if(p.kind==17&&p.reserved==1){float4 c=image.sample(linearSampler,clamp(in.uv,(float2(lo)+.5f)/size,(float2(hi)+.5f)/size));return fixedSceneSource(clamp(c.rgb*p.tint.rgb,0.f,1.f),c.a*p.tint.a,p);}
- float2 xy=in.uv*size-.5f;int2 base=int2(floor(xy));float2 f=fract(xy);
- float4 top=mix(sourceTexel(base,lo,hi,p,image,palette),sourceTexel(base+int2(1,0),lo,hi,p,image,palette),f.x);
- float4 bottom=mix(sourceTexel(base+int2(0,1),lo,hi,p,image,palette),sourceTexel(base+int2(1,1),lo,hi,p,image,palette),f.x);
- float4 c=mix(top,bottom,f.y);float3 s=clamp(c.rgb*p.tint.rgb,0.f,1.f);float sa=c.a*p.tint.a;
+ float4 c=sceneSource(in.uv,size,lo,hi,p,image,palette);float3 s=clamp(c.rgb*p.tint.rgb,0.f,1.f);float sa=c.a*p.tint.a;
  if(p.kind==17)return fixedSceneSource(s,sa,p);
  if(p.kind==8)return float4(s,sa*p.opacity);
  if(p.kind==11)return float4(1.f,1.f,1.f,c.a);
@@ -113,6 +117,25 @@ fragment float4 woh_fragment(VertexOut in [[stage_in]],constant Params &p [[buff
  if(woh_ios::opaqueBlend(p.blend))return float4(b,1.f);
  return float4(b*a,a);
 }
+
+#ifndef WOH_DISABLE_TILE_BLEND
+// Metal framebuffer fetch: attachment 0 is the current pixel in primitive order.
+// This pipeline disables fixed blending: compute the full original source-over
+// result here. No changes to source filtering, tint, alpha or blend equations.
+fragment float4 woh_tile_blend(VertexOut in [[stage_in]],constant Params &p [[buffer(0)]],
+ texture2d<float> image [[texture(0)]],texture2d<float> palette [[texture(2)]],
+ float4 destination [[color(0)]]){
+ float2 size=float2(image.get_width(),image.get_height());
+ int2 lo=int2(floor(p.bounds.xy*size)),hi=int2(floor(p.bounds.zw*size));
+ lo=clamp(lo,int2(0),int2(size)-1);hi=clamp(hi,lo,int2(size)-1);
+ float4 c=sceneSource(in.uv,size,lo,hi,p,image,palette);
+ float3 s=clamp(c.rgb*p.tint.rgb,0.f,1.f);float sa=c.a*p.tint.a;
+ return float4(woh_ios::tileBlendChannel(p.blend,destination.r,destination.a,s.r,p.opacity,sa,p.flag),
+               woh_ios::tileBlendChannel(p.blend,destination.g,destination.a,s.g,p.opacity,sa,p.flag),
+               woh_ios::tileBlendChannel(p.blend,destination.b,destination.a,s.b,p.opacity,sa,p.flag),
+               sa*p.opacity+destination.a*(1.f-sa*p.opacity));
+}
+#endif
 
 #ifndef WOH_DISABLE_PARTICLE_SHADER
 // Ordered instances of adjacent particles sharing a texture. No sorting or
