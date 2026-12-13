@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 450** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 451** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,16 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 450（分层背景与窗口预合成缓存）
+## 最新版本：v0.33 Build 451（特殊混合着色器专项优化）
+
+- Build 450 早期诊断：动态 25.6 FPS，GPU 34.43ms，含片上混合帧 41.00ms；分层前缀命中 239 次、窗口命中 51 次。整体 GPU 仍是主要瓶颈。
+- Mode 19/21/22 各有手动与硬件双线性专用 PSO。未预乘且无颜色模式、亮度或对比度转换的普通根层使用硬件双线性采样，按旧算法的整数 texel 范围夹紧 UV。其他材质保持先逐 texel 转换再手动插值。混合公式保持不变；硬件插值舍入可能存在细微差异。
+- 专用着色器共享源覆盖率与目标 alpha 计算，透明覆盖直接返回原目标；不透明目标避免除法。PSO 创建失败回退到 Build 450 通用片上着色器；旧纹理复制路径继续保留。Metal 可选着色器编译失败优先尝试通用片上版本。
+- 静止 frame wait 中，只有背景、文字、光标、运行时及透明度等视觉状态一致且无特殊效果、转场、电影、粒子、弹窗或待确认输入时，复用已完成场景；仍进行最终显示和 VM 确认，不跳过剧情推进。
+- `Specialized tile shaders` 记录可用 PSO 和实际硬件/手动/通用绘制数，新增三类整帧 GPU 计时与 `Exact frame-wait reuse`。计时可重叠，非独立 shader 测量。
+- 云构建 `legacy_shaders` 默认 false，打开则使用 Build 450 通用混合着色器；本地 `WOH_DISABLE_SPECIALIZED_TILE_SHADER=ON` 等效。现有 `legacy_blends`、`legacy_cache`、粒子和 JIT 选项保留。原分辨率、动画、粒子、游戏逻辑不变。未进行真机 Metal 编译、像素和性能验证。
+
+### 保留 Build 450（分层背景与窗口预合成缓存）
 
 - Build 449 早期日志：动态 22.8 FPS，GPU 37.37ms，整背景命中 80/701；命中帧 GPU 7.77ms。片上混合执行 848 次，旧 19/21/22 为零，仍需减少重复合成。
 - 在整背景缓存未命中时，按原始根图层顺序及完整窗口子组寻找相同前缀，连续两个候选一致后才允许写入；从不可变 RGBA8 纹理精确恢复底层，再按原顺序绘制剩余图层。组内任何字段变化都会使对应前缀失效，仅忽略预读标记。交错粒子、全局波动、未审核材质等仍由原有路径处理。

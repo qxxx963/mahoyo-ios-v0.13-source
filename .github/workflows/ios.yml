@@ -18,6 +18,10 @@ on:
         description: Disable layered background and window prepass cache (Build 449 comparison)
         type: boolean
         default: false
+      legacy_shaders:
+        description: Use Build 450 generic tile shader (disable specialized filtering)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -46,6 +50,7 @@ jobs:
             -DWOH_DISABLE_PARTICLE_SHADER=${{ inputs.legacy_particles }} \
             -DWOH_DISABLE_TILE_BLEND=${{ inputs.legacy_blends }} \
             -DWOH_DISABLE_LAYERED_CACHE=${{ inputs.legacy_cache }} \
+            -DWOH_DISABLE_SPECIALIZED_TILE_SHADER=${{ inputs.legacy_shaders }} \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO 2>&1 | tee configure.log
       - name: Build
         shell: bash
@@ -97,7 +102,7 @@ jobs:
             echo '### iOS build failed'
             echo 'First matching compiler/configure errors (full logs in ios-build-preview):'
             echo '```text'
-            for log in toolchain.log configure.log build.log package.log build/SceneShaders.air.primary.log build/SceneShaders.air.no-tile.log build/SceneShaders.air.legacy.log build/SceneShaders.air.legacy-no-tile.log; do
+            for log in toolchain.log configure.log build.log package.log build/SceneShaders.air.*.log; do
               if [[ -f "$log" ]]; then
                 echo "--- $log ---"
                 grep -Ei '(^|[[:space:]])(fatal error:|error:|CMake Error|BUILD FAILED|xcrun: error:)' "$log" | head -n 20 || true

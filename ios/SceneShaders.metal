@@ -135,6 +135,48 @@ fragment float4 woh_tile_blend(VertexOut in [[stage_in]],constant Params &p [[bu
                woh_ios::tileBlendChannel(p.blend,destination.b,destination.a,s.b,p.opacity,sa,p.flag),
                sa*p.opacity+destination.a*(1.f-sa*p.opacity));
 }
+#ifndef WOH_DISABLE_SPECIALIZED_TILE_SHADER
+// Build 451: compile constant-mode entry points. Only the straight RGBA
+// path uses hardware interpolation; the transformed path retains the exact
+// four-texel conversion/filtering order of Build 450.
+inline float4 tileManualSource(float2 uv,constant Params &p,texture2d<float> image,texture2d<float> palette){
+ float2 size=float2(image.get_width(),image.get_height());
+ int2 lo=clamp(int2(floor(p.bounds.xy*size)),int2(0),int2(size)-1);
+ int2 hi=clamp(int2(floor(p.bounds.zw*size)),lo,int2(size)-1);
+ return sceneSource(uv,size,lo,hi,p,image,palette);
+}
+inline float4 tileLinearSource(float2 uv,constant Params &p,texture2d<float> image,texture2d<float> palette){
+ constexpr sampler linearSampler(coord::normalized,address::clamp_to_edge,filter::linear);
+ float2 size=float2(image.get_width(),image.get_height());
+ int2 lo=clamp(int2(floor(p.bounds.xy*size)),int2(0),int2(size)-1);
+ int2 hi=clamp(int2(floor(p.bounds.zw*size)),lo,int2(size)-1);
+ return image.sample(linearSampler,clamp(uv,(float2(lo)+.5f)/size,(float2(hi)+.5f)/size));
+}
+template<int Mode>
+inline float4 tileSpecializedResult(float4 c,float4 destination,constant Params &p){
+ float3 s=clamp(c.rgb*p.tint.rgb,0.f,1.f);float sa=c.a*p.tint.a;
+ float a=sa*p.opacity;
+ // Zero coverage leaves every destination channel unchanged. Opaque scene
+ // attachments need no unpremultiplication; retain the general alpha case.
+ if(a==0.f)return destination;
+ float3 d=destination.a==1.f?destination.rgb:(destination.a>.00001f?clamp(destination.rgb/destination.a,0.f,1.f):float3(0.f));
+ float3 b=float3(woh_ios::blendChannel(Mode,d.r,s.r,p.opacity,sa,p.flag),
+                 woh_ios::blendChannel(Mode,d.g,s.g,p.opacity,sa,p.flag),
+                 woh_ios::blendChannel(Mode,d.b,s.b,p.opacity,sa,p.flag));
+ return float4(b*a+destination.rgb*(1.f-a),a+destination.a*(1.f-a));
+}
+#define WOH_TILE_ENTRY(NAME, MODE, SOURCE) \
+fragment float4 NAME(VertexOut in [[stage_in]],constant Params &p [[buffer(0)]], \
+ texture2d<float> image [[texture(0)]],texture2d<float> palette [[texture(2)]], \
+ float4 destination [[color(0)]]){return tileSpecializedResult<MODE>(SOURCE(in.uv,p,image,palette),destination,p);}
+WOH_TILE_ENTRY(woh_tile_19_manual,19,tileManualSource)
+WOH_TILE_ENTRY(woh_tile_21_manual,21,tileManualSource)
+WOH_TILE_ENTRY(woh_tile_22_manual,22,tileManualSource)
+WOH_TILE_ENTRY(woh_tile_19_linear,19,tileLinearSource)
+WOH_TILE_ENTRY(woh_tile_21_linear,21,tileLinearSource)
+WOH_TILE_ENTRY(woh_tile_22_linear,22,tileLinearSource)
+#undef WOH_TILE_ENTRY
+#endif
 #endif
 
 #ifndef WOH_DISABLE_PARTICLE_SHADER

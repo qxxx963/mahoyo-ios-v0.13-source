@@ -30,12 +30,13 @@ set(WOH_METALLIB "${CMAKE_CURRENT_BINARY_DIR}/SceneShaders.metallib")
 # Try the original particle renderer if the optional Metal shader fails.
 option(WOH_DISABLE_PARTICLE_SHADER "Build only the original particle renderer" OFF)
 option(WOH_DISABLE_TILE_BLEND "Build without framebuffer fetch" OFF)
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/metal-options.txt" CONTENT "legacy=@WOH_DISABLE_PARTICLE_SHADER@\ntile_disabled=@WOH_DISABLE_TILE_BLEND@\n" @ONLY)
+option(WOH_DISABLE_SPECIALIZED_TILE_SHADER "Build with Build 450 generic tile shader" OFF)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/metal-options.txt" CONTENT "legacy=@WOH_DISABLE_PARTICLE_SHADER@\ntile_disabled=@WOH_DISABLE_TILE_BLEND@\nspecialized_disabled=@WOH_DISABLE_SPECIALIZED_TILE_SHADER@\n" @ONLY)
 add_custom_command(OUTPUT "${WOH_METALLIB}"
   COMMAND "${CMAKE_COMMAND}" "-DSDK=${WOH_METAL_SDK}" "-DMIN_FLAG=${WOH_METAL_MIN_FLAG}"
     "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/SceneShaders.metal"
     "-DAIR=${CMAKE_CURRENT_BINARY_DIR}/SceneShaders.air" "-DLIBRARY=${WOH_METALLIB}"
-    "-DFORCE_LEGACY=${WOH_DISABLE_PARTICLE_SHADER}" "-DFORCE_NO_TILE=${WOH_DISABLE_TILE_BLEND}"
+    "-DFORCE_LEGACY=${WOH_DISABLE_PARTICLE_SHADER}" "-DFORCE_NO_TILE=${WOH_DISABLE_TILE_BLEND}" "-DFORCE_GENERIC_TILE=${WOH_DISABLE_SPECIALIZED_TILE_SHADER}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/CompileMetal.cmake"
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/SceneShaders.metal" "${CMAKE_CURRENT_SOURCE_DIR}/RenderMath.h" "${CMAKE_CURRENT_SOURCE_DIR}/AdvancedRenderMath.h" "${CMAKE_CURRENT_SOURCE_DIR}/WindowRenderMath.h" "${CMAKE_CURRENT_SOURCE_DIR}/CompileMetal.cmake" "${CMAKE_CURRENT_BINARY_DIR}/metal-options.txt"
   BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/SceneShaders.air"
