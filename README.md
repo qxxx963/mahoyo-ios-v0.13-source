@@ -1,6 +1,6 @@
 # 魔法使いの夜 — Unofficial iOS Port
 
-**v0.33 · Build 451** | iOS / iPadOS 18+ | ARM64 | Metal
+**v0.33 · Build 452** | iOS / iPadOS 18+ | ARM64 | Metal
 
 《魔法使いの夜》（WITCH ON THE HOLY NIGHT / 魔法使之夜）的非官方 iOS 原生运行器。基于上游 [mahoyo-steam-android-port](https://github.com/david419kr/mahoyo-steam-android-port) 的共享 C++ Runtime，使用 Objective-C++、UIKit 与 Metal 实现 iPhone / iPad 前端，目标是在移动设备上尽可能还原 PC 版的视觉小说体验。
 
@@ -17,7 +17,19 @@
 - 支持导入自备澄空汉化文本和 TTF / OTF / TTC 字体，部分原版效果及文字度量仍待完善。
 - iOS 18 Game Mode 声明（`GCSupportsGameMode` 与 `LSSupportsGameMode`），启用由系统决定。
 
-## 最新版本：v0.33 Build 451（特殊混合着色器专项优化）
+## 最新版本：v0.33 Build 452（材质转换与硬件混合）
+
+- Build 451 真机诊断：569 次特殊混合均走手动采样，模式21占359次；完整背景缓存命中帧 GPU 5.27ms，含手动片上混合帧 GPU 36.49ms（整帧而非单个 shader 耗时）。
+- 颜色模式1的 RGB 是恒定值，新专用着色器保留整数设色、亮度、对比度公式，只对 Alpha 使用硬件插值。
+- 其他字节颜色转换在重复使用时由 GPU compute 转换为同尺寸 straight RGBA8，再执行硬件采样。缓存键包含源纹理和调色板身份、颜色模式、RGB、亮度、对比度和预乘标记，不含最终绘制的坐标、裁剪、整体透明度或 tint。仅普通根层19/21/22使用；窗口、遮罩、波动、噪声及无其他转换的预乘纹理仍保留旧路径。
+- 材质缓存最多4项，按源纹理、输出纹理和调色板逻辑成本合计32 MiB限制；候选键最多8项/16 MiB。重复候选才转换，每个命令缓冲区最多一次。低内存、资源重载、内存警告和 GPU 错误清理。首次转换会额外结束并恢复 render pass，可能增加耗时；在途命令可能短暂超过缓存逻辑预算。
+- 模式21在不透明普通场景的手动及硬件采样路径均可使用固定功能乘法混合 D*(1-a+a*S)，保留旧路径。硬件插值、混合舍入可能有细微差异，需要真机像素对比。
+- `Tile material optimization` 记录可用管线、恒定色和乘法绘制、缓存命中/写入/淘汰及手动输入原因；不是独立 shader 计时。
+- 云构建 `legacy_materials` 默认 false；打开后保留 Build 451 专用采样。本地 `WOH_DISABLE_MATERIAL_SHADER=ON` 等效；运行时 `woh.disableTileMaterialOptimization` 可回退。新 shader 构建失败优先尝试 Build 451 路径。
+- 参考用户提供的 MetalPetal `BlendingShaders.metal`、`MTITexturePool.mm`，Impeller `framebuffer_blend.frag`，Rive `advanced_blend.glsl` 的透明度、纹理生命周期与片上混合设计；以原有 Mahoyo 公式为基准独立实现，不并入第三方代码或引擎。不直接采用先过滤后去预乘的不同透明边缘语义。
+- 原画质设置、功能和存档保留。本版未完成完全异步冷加载、文字独立渲染重构或逐 pass GPU 计时，需 Xcode/Metal 云构建及真机性能、画面验证。
+
+### 保留 Build 451（特殊混合着色器专项优化）
 
 - Build 450 早期诊断：动态 25.6 FPS，GPU 34.43ms，含片上混合帧 41.00ms；分层前缀命中 239 次、窗口命中 51 次。整体 GPU 仍是主要瓶颈。
 - Mode 19/21/22 各有手动与硬件双线性专用 PSO。未预乘且无颜色模式、亮度或对比度转换的普通根层使用硬件双线性采样，按旧算法的整数 texel 范围夹紧 UV。其他材质保持先逐 texel 转换再手动插值。混合公式保持不变；硬件插值舍入可能存在细微差异。

@@ -22,6 +22,10 @@ on:
         description: Use Build 450 generic tile shader (disable specialized filtering)
         type: boolean
         default: false
+      legacy_materials:
+        description: Use Build 451 material shaders (disable Build 452 conversion and multiply)
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -51,6 +55,7 @@ jobs:
             -DWOH_DISABLE_TILE_BLEND=${{ inputs.legacy_blends }} \
             -DWOH_DISABLE_LAYERED_CACHE=${{ inputs.legacy_cache }} \
             -DWOH_DISABLE_SPECIALIZED_TILE_SHADER=${{ inputs.legacy_shaders }} \
+            -DWOH_DISABLE_MATERIAL_SHADER=${{ inputs.legacy_materials }} \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO 2>&1 | tee configure.log
       - name: Build
         shell: bash

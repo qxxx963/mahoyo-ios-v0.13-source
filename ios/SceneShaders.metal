@@ -175,6 +175,41 @@ WOH_TILE_ENTRY(woh_tile_22_manual,22,tileManualSource)
 WOH_TILE_ENTRY(woh_tile_19_linear,19,tileLinearSource)
 WOH_TILE_ENTRY(woh_tile_21_linear,21,tileLinearSource)
 WOH_TILE_ENTRY(woh_tile_22_linear,22,tileLinearSource)
+#ifndef WOH_DISABLE_MATERIAL_SHADER
+// Color mode 1 replaces RGB for every texel (including transparent texels).
+// Only alpha varies: filtering alpha in hardware preserves the old ordering.
+inline float4 tileConstantSource(float2 uv,constant Params &p,texture2d<float> image,texture2d<float> palette){
+ float a=tileLinearSource(uv,p,image,palette).a;
+ return float4(float3(nativeColor(int3(0),p,palette))/255.f,a);
+}
+WOH_TILE_ENTRY(woh_tile_19_constant,19,tileConstantSource)
+WOH_TILE_ENTRY(woh_tile_21_constant,21,tileConstantSource)
+WOH_TILE_ENTRY(woh_tile_22_constant,22,tileConstantSource)
+// On an opaque attachment, multiply source-over equals D*(1-a+a*S).
+// Encode the factor as source RGB; the PSO uses Zero / SourceColor.
+fragment float4 woh_multiply21_linear(VertexOut in [[stage_in]],constant Params &p [[buffer(0)]],
+ texture2d<float> image [[texture(0)]],texture2d<float> palette [[texture(2)]]){
+ float4 c=p.colorMode==1?tileConstantSource(in.uv,p,image,palette):tileLinearSource(in.uv,p,image,palette);
+ float3 s=clamp(c.rgb*p.tint.rgb,0.f,1.f);float a=c.a*p.tint.a*p.opacity;
+ return float4(1.f-a+a*s,a);
+}
+fragment float4 woh_multiply21_manual(VertexOut in [[stage_in]],constant Params &p [[buffer(0)]],
+ texture2d<float> image [[texture(0)]],texture2d<float> palette [[texture(2)]]){
+ float4 c=tileManualSource(in.uv,p,image,palette);
+ float3 s=clamp(c.rgb*p.tint.rgb,0.f,1.f);float a=c.a*p.tint.a*p.opacity;
+ return float4(1.f-a+a*s,a);
+}
+// Exact native byte conversion at original texel centers, before filtering.
+// Called only for a non-constant byte color/brightness/contrast transform.
+kernel void woh_prepare_tile_material(constant Params &p [[buffer(0)]],texture2d<float,access::read> image [[texture(0)]],
+ texture2d<float> palette [[texture(2)]],texture2d<float,access::write> output [[texture(3)]],uint2 gid [[thread_position_in_grid]]){
+ if(gid.x>=output.get_width()||gid.y>=output.get_height())return;
+ float4 c=image.read(gid);
+ if(p.premultiplied)c.rgb=c.a>.000001f?clamp(c.rgb/c.a,0.f,1.f):float3(0.f);
+ c.rgb=float3(nativeColor(int3(round(c.rgb*255.f)),p,palette))/255.f;
+ output.write(c,gid);
+}
+#endif
 #undef WOH_TILE_ENTRY
 #endif
 #endif
