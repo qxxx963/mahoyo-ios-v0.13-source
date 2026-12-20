@@ -1,136 +1,136 @@
-
-位于：
+name: iOS runtime preview (完整源码 ZIP)
+on:
   workflow_dispatch:
-    输入：
+    inputs:
       source_mode:
-        描述：源代码位置（建议使用压缩包；如果存在 release-source.zip，则自动使用）
-        类型：选择
-        选项：
-          - 自动
-          - 存档
-          - 存储库
-        默认值：自动
+        description: Source location (archive recommended; auto uses release-source.zip if present)
+        type: choice
+        options:
+          - auto
+          - archive
+          - repository
+        default: auto
       experimental_jit:
-        描述：构建实验性 ARM64 JIT（运行时禁用，除非显式启动）
-        类型：布尔值
-        默认值：false
+        description: Build experimental ARM64 JIT (disabled at runtime unless explicitly launched)
+        type: boolean
+        default: false
       legacy_particles:
-        描述：强制使用原始粒子渲染器（兼容性/比较）
-        类型：布尔值
-        默认值：false
+        description: Force original particle renderer (compatibility / comparison)
+        type: boolean
+        default: false
       legacy_blends:
-        描述：禁用帧缓冲区获取（原始 19/21/22 混合路径可供比较）
-        类型：布尔值
-        默认值：false
+        description: Disable framebuffer fetch (original 19/21/22 blend path for comparison)
+        type: boolean
+        default: false
       legacy_cache:
-        描述：禁用分层背景和窗口预缓存（版本 449 对比）
-        类型：布尔值
-        默认值：false
+        description: Disable layered background and window prepass cache (Build 449 comparison)
+        type: boolean
+        default: false
       legacy_shaders:
-        描述：使用 Build 450 通用瓦片着色器（禁用特殊过滤）
-        类型：布尔值
-        默认值：false
+        description: Use Build 450 generic tile shader (disable specialized filtering)
+        type: boolean
+        default: false
       legacy_materials:
-        说明：使用 Build 451 材质着色器（禁用 Build 452 转换和乘法）
-        类型：布尔值
-        默认值：false
-权限：
-  内容：阅读
-工作机会：
-  构建：
-    运行平台：macOS 15
-    步骤：
+        description: Use Build 451 material shaders (disable Build 452 conversion and multiply)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
       - uses: actions/checkout@v4
-        包含：
+        with:
           persist-credentials: false
-      - 名称：选择完整的发布源
-        id：源
-        shell：bash
-        环境：
+      - name: Select complete release source
+        id: source
+        shell: bash
+        env:
           SOURCE_MODE: ${{ inputs.source_mode }}
-        运行：|
-          设置 -euo pipefail
+        run: |
+          set -euo pipefail
           archive="$GITHUB_WORKSPACE/release-source.zip"
           mode="${SOURCE_MODE:-auto}"
-          如果 [[ "$mode" == archive || ( "$mode" == auto && -f "$archive") ]]; 则
-            test -f "$archive" || { echo '仓库根目录缺少 release-source.zip 文件'; exit 1; }
+          if [[ "$mode" == archive || ( "$mode" == auto && -f "$archive" ) ]]; then
+            test -f "$archive" || { echo 'Missing release-source.zip at repository root'; exit 1; }
             stage="$RUNNER_TEMP/mahoyo-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
             python3 - "$archive" "$stage" <<'PYEXTRACT'
           #!/usr/bin/env python3
-          将完整的 Mahoyo 源代码存档解压到一个新目录中。
-          导入路径库
-          导入 shutil
-          导入统计信息
-          导入系统
-          导入 zip 文件
+          """Extract a complete Mahoyo source archive to a NEW directory."""
+          import pathlib
+          import shutil
+          import stat
+          import sys
+          import zipfile
 
-          如果 len(sys.argv) != 3:
-              raise SystemExit("用法：extract-release-source.py ARCHIVE NEW_DIRECTORY")
+          if len(sys.argv) != 3:
+              raise SystemExit("usage: extract-release-source.py ARCHIVE NEW_DIRECTORY")
           archive, dest = map(pathlib.Path, sys.argv[1:])
-          使用 zipfile.ZipFile(archive) 作为 z：
+          with zipfile.ZipFile(archive) as z:
               members = z.infolist()
-              如果 len(members) > 2000 或 sum(i.file_size for i in members) > 128 * 1024 * 1024:
-                  raise SystemExit("源存档超出安全限制")
+              if len(members) > 2000 or sum(i.file_size for i in members) > 128 * 1024 * 1024:
+                  raise SystemExit("Source archive exceeds safety limits")
               seen = set()
-              对于成员中的每个 i：
+              for i in members:
                   p = pathlib.PurePosixPath(i.filename)
                   mode = i.external_attr >> 16
-                  如果 (p.is_absolute() 或不是 p.parts 或 p.parts[0] != "mahoyo-ios"
-                          或者 p.parts 中包含“.”，或者 i.filename 中包含“\\”，或者 seen 中包含 str(p)。
-                          或者 (stat.S_IFMT(mode) 不在 (0, stat.S_IFREG, stat.S_IFDIR))):
-                      raise SystemExit(f"不安全或意外的归档条目：{i.filename}")
+                  if (p.is_absolute() or not p.parts or p.parts[0] != "mahoyo-ios"
+                          or ".." in p.parts or "\\" in i.filename or str(p) in seen
+                          or (stat.S_IFMT(mode) not in (0, stat.S_IFREG, stat.S_IFDIR))):
+                      raise SystemExit(f"Unsafe or unexpected archive entry: {i.filename}")
                   seen.add(str(p))
-              如果“mahoyo-ios/scripts/ios-release-manifest.json”未在列表中：
-                  raise SystemExit("缺少发布清单：请使用原始完整源 ZIP 文件")
+              if "mahoyo-ios/scripts/ios-release-manifest.json" not in seen:
+                  raise SystemExit("Missing release manifest: use the original complete source ZIP")
               dest.mkdir(parents=True, exist_ok=False)
-              尝试：
+              try:
                   z.extractall(dest)
-                  对于成员中的每个 i：
-                      如果不是 i.is_dir()：
+                  for i in members:
+                      if not i.is_dir():
                           (dest / i.filename).chmod(0o644 | (i.external_attr >> 16 & 0o111))
-              除了 BaseException 异常：
+              except BaseException:
                   shutil.rmtree(dest)
-                  提高
+                  raise
           print(dest / "mahoyo-ios")
           PYEXTRACT
             dir="$stage/mahoyo-ios"
             echo "directory=$dir" >> "$GITHUB_OUTPUT"
             shasum -a 256 "$archive" | tee "$dir/source-archive-sha256.txt"
-            # 确认已安装的引导程序与发布工作流程相同。
-            cmp -s "$GITHUB_WORKSPACE/.github/workflows/ios.yml" "$dir/.github/workflows/ios.yml" || { echo '版本检查失败：已安装的 ios.yml 与归档文件不符；请替换工作流一次'; exit 1; }
-            echo '源模式：完整归档（不使用旧的存储库文件）'
+            # Confirm the installed bootstrap is the same as the release workflow.
+            cmp -s "$GITHUB_WORKSPACE/.github/workflows/ios.yml" "$dir/.github/workflows/ios.yml" || { echo 'Version check failed: installed ios.yml differs from archive; replace workflow once'; exit 1; }
+            echo 'Source mode: complete archive (no old repository files used)'
           elif [[ "$mode" == repository || "$mode" == auto ]]; then
             dir="$GITHUB_WORKSPACE"
             echo "directory=$dir" >> "$GITHUB_OUTPUT"
-            echo '源模式：存储库文件'
-          否则
-            echo "未知源模式：$mode"; exit 1
+            echo 'Source mode: repository files'
+          else
+            echo "Unknown source mode: $mode"; exit 1
           fi
           git -C "$GITHUB_WORKSPACE" rev-parse HEAD | tee "$dir/upstream-commit.txt"
-      - 名称：构建前验证发布源
-        id：发布
-        工作目录：${{ steps.source.outputs.directory }}
-        shell：bash
-        运行：|
-          设置 -euo pipefail
+      - name: Verify release source before build
+        id: release
+        working-directory: ${{ steps.source.outputs.directory }}
+        shell: bash
+        run: |
+          set -euo pipefail
           if ! release_build=$(python3 scripts/check-ios-release.py --print-build 2>source-check.log); then
             cat source-check.log >&2
-            出口 1
+            exit 1
           fi
           cat source-check.log
           echo "build=$release_build" >> "$GITHUB_OUTPUT"
-      - 名称：记录源和工具
-        工作目录：${{ steps.source.outputs.directory || github.workspace }}
-        运行：|
-          设置 -o pipefail
+      - name: Record source and tools
+        working-directory: ${{ steps.source.outputs.directory || github.workspace }}
+        run: |
+          set -o pipefail
           { xcodebuild -version; cmake --version; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk iphoneos --find metal; xcrun --sdk iphoneos --find metallib; } 2>&1 | tee toolchain.log
           xcrun --sdk iphoneos --find metal
           xcrun --sdk iphoneos --find metallib
-      - 名称：配置
-        工作目录：${{ steps.source.outputs.directory || github.workspace }}
-        shell：bash
-        运行：|
-          设置 -o pipefail
+      - name: Configure
+        working-directory: ${{ steps.source.outputs.directory || github.workspace }}
+        shell: bash
+        run: |
+          set -o pipefail
           cmake -S ios -B build -G Xcode \
             -DWOH_UPSTREAM="$PWD" \
             -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
@@ -142,19 +142,19 @@
             -DWOH_DISABLE_SPECIALIZED_TILE_SHADER=${{ inputs.legacy_shaders }} \
             -DWOH_DISABLE_MATERIAL_SHADER=${{ inputs.legacy_materials }} \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO 2>&1 | tee configure.log
-      - 名称：构建
-        工作目录：${{ steps.source.outputs.directory || github.workspace }}
-        shell：bash
-        运行：|
-          设置 -o pipefail
+      - name: Build
+        working-directory: ${{ steps.source.outputs.directory || github.workspace }}
+        shell: bash
+        run: |
+          set -o pipefail
           cmake --build build --config Release --target MahoyoIOS -- -resultBundlePath "$PWD/ios-build.xcresult" 2>&1 | tee build.log
-      - 名称：未签名预览 IPA 包
-        环境：
-          发布构建：${{ steps.release.outputs.build }}
-        工作目录：${{ steps.source.outputs.directory || github.workspace }}
-        shell：bash
-        运行：|
-          设置 -o pipefail
+      - name: Package unsigned preview IPA
+        env:
+          RELEASE_BUILD: ${{ steps.release.outputs.build }}
+        working-directory: ${{ steps.source.outputs.directory || github.workspace }}
+        shell: bash
+        run: |
+          set -o pipefail
           bash -e -o pipefail <<'PACKAGE' 2>&1 | tee package.log
           app="build/Release-iphoneos/MahoyoIOS.app"
           test -d "$app"
@@ -164,55 +164,55 @@
           test -s "$app/steam11-source-profile.json"
           test -s "$app/capstone-LICENSE.txt"
           test -s "$app/capstone-LLVM-LICENSE.txt"
-          # 验证已编译源代码的身份并规范化未签名的捆绑包元数据。
+          # Verify compiled source identity and normalize unsigned bundle metadata.
           bash scripts/verify-ios-build-version.sh "$app" "$RELEASE_BUILD"
-          # 打包前验证显示名称和编译后的主图标。
-          if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜 Ultra Lean 500' ]];然后
-            echo '意外的应用显示名称' >&2
-            出口 1
+          # Verify the display name and compiled primary icon before packaging.
+          if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜 Ultra Lean 500' ]]; then
+            echo 'Unexpected app display name' >&2
+            exit 1
           fi
-          如果 [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$app/Info.plist")" != AppIcon ]]; 则
-            echo '缺少已编译的应用图标元数据' >&2
-            出口 1
+          if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$app/Info.plist")" != AppIcon ]]; then
+            echo 'Compiled AppIcon metadata missing' >&2
+            exit 1
           fi
-          # 验证构建的包，而不仅仅是源 plist 文件。
-          对于 GCSupportsGameMode 和 LSSupportsGameMode 中的每个键；执行
+          # Verify the built bundle, not just the source plist.
+          for key in GCSupportsGameMode LSSupportsGameMode; do
             value=$(/usr/bin/plutil -extract "$key" raw -expect bool -o - "$app/Info.plist") || exit 1
-            如果 [[ "$value" != true ]]; 则
-              echo "游戏模式配置缺失或已禁用：$key" >&2
-              出口 1
+            if [[ "$value" != true ]]; then
+              echo "Game Mode configuration missing or disabled: $key" >&2
+              exit 1
             fi
-          完成
+          done
           mkdir -p Payload
-          同上 “$app” Payload/MahoyoIOS.app
+          ditto "$app" Payload/MahoyoIOS.app
           cp LICENSE Payload/MahoyoIOS.app/UPSTREAM-LICENSE.txt
           cp THIRD_PARTY_NOTICES.md Payload/MahoyoIOS.app/UPSTREAM-THIRD-PARTY-NOTICES.md
           cp licenses/knife-MPL-2.0.txt Payload/MahoyoIOS.app/knife-MPL-2.0.txt
-          /usr/bin/zip -qry MahoyoIOS-UltraLean500-unsigned.ipa 有效载荷
+          /usr/bin/zip -qry MahoyoIOS-UltraLean500-unsigned.ipa Payload
           unzip -tq MahoyoIOS-UltraLean500-unsigned.ipa
-          软件包
-      - 名称：汇总构建失败
-        工作目录：${{ steps.source.outputs.directory || github.workspace }}
-        如果：失败()
-        shell：bash
-        运行：|
+          PACKAGE
+      - name: Summarize build failure
+        working-directory: ${{ steps.source.outputs.directory || github.workspace }}
+        if: failure()
+        shell: bash
+        run: |
           {
-            echo '### iOS 构建失败'
-            echo '第一个匹配的编译器/配置错误（完整日志在 ios-build-lean500 中）：'
+            echo '### iOS build failed'
+            echo 'First matching compiler/configure errors (full logs in ios-build-lean500):'
             echo '```text'
             for log in source-check.log toolchain.log configure.log build.log package.log build/SceneShaders.air.*.log; do
-              如果 [[ -f "$log" ]]; 则
+              if [[ -f "$log" ]]; then
                 echo "--- $log ---"
-                grep -Ei '(^|[[:space:]])(致命错误:|错误:|CMake 错误|构建失败|xcrun: 错误:|版本检查失败:)' "$log" | head -n 20 || true
+                grep -Ei '(^|[[:space:]])(fatal error:|error:|CMake Error|BUILD FAILED|xcrun: error:|Version check failed:)' "$log" | head -n 20 || true
               fi
-            完成
+            done
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
-        包含：
-          名称：ios-build-lean500
-          路径：|
+        with:
+          name: ios-build-lean500
+          path: |
             ${{ steps.source.outputs.directory || github.workspace }}/MahoyoIOS-UltraLean500-unsigned.ipa
             ${{ steps.source.outputs.directory || github.workspace }}/upstream-commit.txt
             ${{ steps.source.outputs.directory || github.workspace }}/source-archive-sha256.txt
@@ -223,4 +223,4 @@
             ${{ steps.source.outputs.directory || github.workspace }}/configure.log
             ${{ steps.source.outputs.directory || github.workspace }}/package.log
             ${{ steps.source.outputs.directory || github.workspace }}/build/SceneShaders.air.*.log
-          如果未找到文件：警告
+          if-no-files-found: warn
