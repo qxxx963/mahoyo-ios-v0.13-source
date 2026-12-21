@@ -167,7 +167,7 @@ jobs:
           # Verify compiled source identity and normalize unsigned bundle metadata.
           bash scripts/verify-ios-build-version.sh "$app" "$RELEASE_BUILD"
           # Verify the display name and compiled primary icon before packaging.
-          if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜 Ultra Lean 500' ]]; then
+          if [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")" != '魔法使いの夜' ]]; then
             echo 'Unexpected app display name' >&2
             exit 1
           fi
@@ -188,8 +188,8 @@ jobs:
           cp LICENSE Payload/MahoyoIOS.app/UPSTREAM-LICENSE.txt
           cp THIRD_PARTY_NOTICES.md Payload/MahoyoIOS.app/UPSTREAM-THIRD-PARTY-NOTICES.md
           cp licenses/knife-MPL-2.0.txt Payload/MahoyoIOS.app/knife-MPL-2.0.txt
-          /usr/bin/zip -qry MahoyoIOS-UltraLean500-unsigned.ipa Payload
-          unzip -tq MahoyoIOS-UltraLean500-unsigned.ipa
+          /usr/bin/zip -qry MahoyoIOS-preview-unsigned.ipa Payload
+          unzip -tq MahoyoIOS-preview-unsigned.ipa
           PACKAGE
       - name: Summarize build failure
         working-directory: ${{ steps.source.outputs.directory || github.workspace }}
@@ -198,7 +198,7 @@ jobs:
         run: |
           {
             echo '### iOS build failed'
-            echo 'First matching compiler/configure errors (full logs in ios-build-lean500):'
+            echo 'First matching compiler/configure errors (full logs in ios-build-preview):'
             echo '```text'
             for log in source-check.log toolchain.log configure.log build.log package.log build/SceneShaders.air.*.log; do
               if [[ -f "$log" ]]; then
@@ -211,9 +211,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-build-lean500
+          name: ios-build-preview
           path: |
-            ${{ steps.source.outputs.directory || github.workspace }}/MahoyoIOS-UltraLean500-unsigned.ipa
+            ${{ steps.source.outputs.directory || github.workspace }}/MahoyoIOS-preview-unsigned.ipa
             ${{ steps.source.outputs.directory || github.workspace }}/upstream-commit.txt
             ${{ steps.source.outputs.directory || github.workspace }}/source-archive-sha256.txt
             ${{ steps.source.outputs.directory || github.workspace }}/source-check.log
